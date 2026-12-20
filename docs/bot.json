@@ -6,6 +6,10 @@
   {
    "date": "2026-12-20",
    "error": "GET /equity/positions -> HTTP 401: \n"
+  },
+  {
+   "date": "2026-12-20",
+   "error": "GET /equity/positions -> HTTP 401: login refused. Check the key is from the PRACTICE account and that T212_API_KEY / T212_API_SECRET are not swapped."
   }
  ]
 }
