@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swing Radar · Trade log</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+body{margin:0;background:#F6F5F0;color:#15171A;font:14px/1.5 Inter,system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px}
+h1{font:700 24px system-ui,sans-serif;margin:0} h2{font:700 16px system-ui,sans-serif;margin:22px 0 8px}
+.sub{color:#5A5F66;font-size:12.5px;margin:2px 0 16px} .env{font:700 11px monospace;letter-spacing:.6px;color:#B45309}
+.tiles{display:flex;flex-wrap:wrap;gap:10px} .tile{flex:1 1 140px;background:#fff;border:1px solid #E3E1D9;border-radius:12px;padding:10px 12px}
+.tile span{display:block;font-size:11.5px;color:#5A5F66} .tile b{font:700 20px ui-monospace,Menlo,monospace}
+.box{background:#fff;border:1px solid #E3E1D9;border-radius:14px;padding:14px;overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:760px;font:13px ui-monospace,Menlo,monospace}
+th,td{padding:7px 9px;border-bottom:1px solid #ECEAE3;text-align:right} th[scope=row],td:nth-child(2){text-align:left}
+thead th{font:700 10.5px system-ui;text-transform:uppercase;letter-spacing:.6px;color:#5A5F66;border-bottom:1.5px solid #15171A}
+.chip{font:700 10.5px system-ui;text-transform:uppercase} a{color:#0F766E} .note{color:#5A5F66;font-size:12px}
+</style></head><body><main>
+<h1>Trade log</h1>
+<p class="sub"><span class="env">LIVE · real money</span> · updated 2026-12-20 · <a href="index.html">daily screen</a> · <a href="journal.csv">journal.csv</a> · <a href="equity.csv">equity.csv</a></p>
+<div class="tiles"><div class='tile'><span>Account value</span><b>£100.03</b></div><div class='tile'><span>Since start</span><b>£+0.00</b></div><div class='tile'><span>Closed trades</span><b>0</b></div><div class='tile'><span>Win rate</span><b>–</b></div><div class='tile'><span>Realised P&L</span><b>£+0.00</b></div><div class='tile'><span>Average R</span><b>–</b></div></div>
+<h2>Account value</h2>
+<div class="box"><canvas id="eq" height="110" role="img" aria-label="Line chart of the account value over time"></canvas></div>
+<h2>Every trade</h2>
+<div class="box"><table><thead><tr><th>Ticker</th><th>Status</th><th>Opened</th><th>Entry $</th><th>Qty</th><th>Stop $</th><th>Target $</th><th>Closed</th><th>Exit $</th><th>P&amp;L £</th><th>R</th></tr></thead>
+<tbody><tr><th scope='row'>GEO</th><td><span class='chip' style='color:#5A5F66'>pending</span></td><td>2026-12-20</td><td>–</td><td>1.39</td><td>32.28</td><td>40.54</td><td>–</td><td>–</td><td>–</td><td>–</td></tr><tr><th scope='row'>SOLV</th><td><span class='chip' style='color:#5A5F66'>pending</span></td><td>2026-12-20</td><td>–</td><td>0.69</td><td>82.62</td><td>99.18</td><td>–</td><td>–</td><td>–</td><td>–</td></tr></tbody></table></div>
+<p class="note">Account value and P&amp;L come from Trading 212 (in GBP, after FX). Prices in the table are in USD. Educational project, not financial advice. Capital at risk.</p>
+</main>
+<script>
+new Chart(document.getElementById('eq'), {type: 'line',
+  data: {labels: ["2026-12-20"], datasets: [{data: [100.03], borderColor: '#0F766E', backgroundColor: 'rgba(15,118,110,.08)', fill: true, tension: .25, pointRadius: 3}]},
+  options: {plugins: {legend: {display: false}}, scales: {y: {ticks: {callback: v => '£' + v}}}}});
+</script></body></html>

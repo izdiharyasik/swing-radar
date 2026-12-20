@@ -3,11 +3,21 @@
   "SOLV": {
    "t212": "SOLV_US_EQ",
    "state": "pending",
-   "entry_order": 62151529876,
-   "qty": 1.15,
+   "entry_order": 62151530069,
+   "qty": 0.69,
    "trigger": 88.14,
    "stop": 82.62,
    "target": 99.18,
+   "placed": "2026-12-20"
+  },
+  "GEO": {
+   "t212": "GEO_US_EQ",
+   "state": "pending",
+   "entry_order": 62151530071,
+   "qty": 1.39,
+   "trigger": 35.03,
+   "stop": 32.28,
+   "target": 40.54,
    "placed": "2026-12-20"
   }
  },
@@ -16,20 +26,57 @@
  "errors": [],
  "last_run": "2026-12-20",
  "env": "live",
- "cash_gbp": 18.28,
+ "cash_gbp": 11.71,
  "last_log": [
   {
    "date": "2026-12-20",
    "env": "live",
    "ticker": "SOLV",
+   "event": "entry gone",
+   "qty": "",
+   "price": "",
+   "trigger": 88.14,
+   "stop": 82.62,
+   "target": 99.18,
+   "pnl_gbp": "",
+   "note": "order no longer pending; dropped"
+  },
+  {
+   "date": "2026-12-20",
+   "env": "live",
+   "ticker": "SOLV",
    "event": "entry placed",
-   "qty": 1.15,
+   "qty": 0.69,
    "price": 88.14,
    "trigger": 88.14,
    "stop": 82.62,
    "target": 99.18,
    "pnl_gbp": "",
-   "note": "buy stop-limit, ~\u00a382"
+   "note": "buy stop-limit, ~\u00a349"
+  },
+  {
+   "date": "2026-12-20",
+   "env": "live",
+   "ticker": "GEO",
+   "event": "entry placed",
+   "qty": 1.39,
+   "price": 35.03,
+   "trigger": 35.03,
+   "stop": 32.28,
+   "target": 40.54,
+   "pnl_gbp": "",
+   "note": "buy stop-limit, ~\u00a339"
   }
- ]
+ ],
+ "account": {
+  "total": 100.03,
+  "cash": 100.03,
+  "reserved": 0,
+  "invested": 0,
+  "cost": 0,
+  "realized": 0,
+  "unrealized": 0,
+  "currency": "GBP"
+ },
+ "recap_month": "2026-12"
 }

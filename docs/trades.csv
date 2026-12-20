@@ -1,2 +1,5 @@
 date,env,ticker,event,qty,price,trigger,stop,target,pnl_gbp,note
 2026-12-20,live,SOLV,entry placed,1.15,88.14,88.14,82.62,99.18,,"buy stop-limit, ~£82"
+2026-12-20,live,SOLV,entry gone,,,88.14,82.62,99.18,,order no longer pending; dropped
+2026-12-20,live,SOLV,entry placed,0.69,88.14,88.14,82.62,99.18,,"buy stop-limit, ~£49"
+2026-12-20,live,GEO,entry placed,1.39,35.03,35.03,32.28,40.54,,"buy stop-limit, ~£39"
