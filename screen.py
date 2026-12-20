@@ -27,10 +27,13 @@ import csv
 import io
 import json
 import math
+import os
+import smtplib
 import sys
 import time
 import urllib.request
 from datetime import datetime, timezone
+from email.message import EmailMessage
 from pathlib import Path
 
 import pandas as pd
@@ -384,6 +387,80 @@ def to_json(x):
     return x
 
 
+PAGE_URL = "https://izdiharyasik.github.io/swing-radar/"
+
+
+def send_email(day: str, rows: list[dict], misses: list[dict], events: list[dict], counts: dict, score: dict) -> None:
+    """Email the day's screen via Gmail. Needs repo secrets GMAIL_USER and GMAIL_APP_PASSWORD.
+
+    EMAIL_TO (optional secret) overrides the recipient; EMAIL_ONLY_ON_EVENTS=true skips quiet days.
+    """
+    user, pwd = os.environ.get("GMAIL_USER", ""), os.environ.get("GMAIL_APP_PASSWORD", "")
+    if not user or not pwd:
+        print("Email: GMAIL_USER / GMAIL_APP_PASSWORD not set, skipping.")
+        return
+    if os.environ.get("EMAIL_ONLY_ON_EVENTS", "").lower() == "true" and not events:
+        print("Email: quiet day, skipping.")
+        return
+    to = os.environ.get("EMAIL_TO") or user
+    label = {"added": "new setup", "breakout": "broke out", "triggered": "triggered", "stopped": "stopped out",
+             "target": "hit target", "dropped": "dropped"}
+    ev_txt = [f"{e['ticker']} {label.get(e['event'], e['event'])} @ {e['price']}"
+              + (f" ({e['r_multiple']:+}R)" if e["r_multiple"] != "" else "") for e in events]
+    headline = ", ".join(ev_txt[:3]) if ev_txt else "no changes"
+    subject = f"Swing Radar · {day} · {counts['qualified']} setup{'s' if counts['qualified'] != 1 else ''} · {headline}"
+
+    sc = (f"{score['closed']} closed, {score['win_rate']}% hit target, average {score['avg_r']}R"
+          if score.get("closed") else "no closed trades yet")
+    lines = [f"Swing Radar, US close {day}",
+             f"{counts['universe']} checked -> {counts['leaders']} leaders -> {counts['vcp']} valid VCPs -> {counts['qualified']} setups",
+             "", "Today: " + ("; ".join(ev_txt) if ev_txt else "no changes"), "", "Watchlist:"]
+    lines += [f"  {r['ticker']:<6} {r['status']:<17} trigger {r['trigger']:.2f}  stop {r['stop']:.2f}  risk {r['risk']:.1f}%  target {r['target']:.2f}"
+              for r in rows] or ["  none"]
+    if misses:
+        lines += ["", "Close, but not yet: " + "; ".join(f"{m['ticker']} ({m['why']})" for m in misses[:5])]
+    lines += ["", f"Scorecard: {sc}", f"Full page: {PAGE_URL}", "",
+              "Screen output from fixed rules, not trade calls or financial advice."]
+
+    td = "padding:6px 8px;border-bottom:1px solid #ECEAE3;font:13px Menlo,Consolas,monospace;text-align:right"
+    trs = "".join(
+        f"<tr><td style='{td};text-align:left;font-weight:bold'>{r['ticker']}</td><td style='{td};text-align:left;font-family:Arial'>{r['status']}</td>"
+        f"<td style='{td};color:#0F766E;font-weight:bold'>{r['trigger']:.2f}</td><td style='{td};color:#7C2D12'>{r['stop']:.2f}</td>"
+        f"<td style='{td}'>{r['risk']:.1f}%</td><td style='{td}'>{r['target']:.2f}</td></tr>" for r in rows
+    ) or f"<tr><td colspan='6' style='{td};text-align:left;font-family:Arial'>No setups pass the rules today.</td></tr>"
+    ev_html = "".join(f"<li style='margin:2px 0'>{t}</li>" for t in ev_txt) or "<li>No changes today.</li>"
+    miss_html = ("<p style='margin:12px 0 0;font-size:12px;color:#5A5F66'><b>Close, but not yet:</b> "
+                 + "; ".join(f"{m['ticker']} ({m['why']})" for m in misses[:5]) + "</p>") if misses else ""
+    html = f"""<div style="background:#F6F5F0;padding:16px;font-family:Arial,Helvetica,sans-serif;color:#15171A">
+<div style="max-width:600px;margin:0 auto">
+<p style="margin:0;font-size:20px;font-weight:bold">Swing Radar</p>
+<p style="margin:2px 0 12px;font:12px Menlo,monospace;color:#5A5F66;border-bottom:2px solid #15171A;padding-bottom:8px">US close {day} · {counts['universe']} checked → {counts['leaders']} leaders → {counts['vcp']} VCPs → {counts['qualified']} setups</p>
+<div style="background:#fff;border:1px solid #E3E1D9;border-radius:10px;padding:12px 14px;margin-bottom:12px">
+<p style="margin:0 0 4px;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#0F766E;font-weight:bold">Today</p>
+<ul style="margin:0;padding-left:18px;font-size:14px">{ev_html}</ul></div>
+<div style="background:#fff;border:1px solid #E3E1D9;border-radius:10px;padding:12px 14px">
+<table style="border-collapse:collapse;width:100%"><tr>
+<th style="{td};text-align:left;font:bold 10px Arial;color:#5A5F66">TICKER</th><th style="{td};text-align:left;font:bold 10px Arial;color:#5A5F66">STATUS</th>
+<th style="{td};font:bold 10px Arial;color:#5A5F66">TRIGGER</th><th style="{td};font:bold 10px Arial;color:#5A5F66">STOP</th>
+<th style="{td};font:bold 10px Arial;color:#5A5F66">RISK</th><th style="{td};font:bold 10px Arial;color:#5A5F66">2R</th></tr>{trs}</table>{miss_html}</div>
+<p style="font-size:12px;color:#5A5F66;margin:12px 0"><b>Scorecard:</b> {sc}</p>
+<p style="margin:0 0 14px"><a href="{PAGE_URL}" style="background:#0F766E;color:#fff;text-decoration:none;padding:9px 14px;border-radius:8px;font-size:13px;font-weight:bold">Open the daily screen</a></p>
+<p style="font-size:11px;color:#5A5F66;margin:0">Screen output from fixed rules (tradermonty/claude-trading-skills, MIT; prices from Yahoo Finance). Not trade calls or financial advice. Capital at risk.</p>
+</div></div>"""
+
+    msg = EmailMessage()
+    msg["Subject"], msg["From"], msg["To"] = subject, f"Swing Radar <{user}>", to
+    msg.set_content("\n".join(lines))
+    msg.add_alternative(html, subtype="html")
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
+            smtp.login(user, pwd)
+            smtp.send_message(msg)
+        print(f"Email: sent ({subject})")
+    except Exception as e:  # an email problem must not lose the day's results
+        print(f"Email: FAILED ({e}). Results were still saved.")
+
+
 # ---------------------------------------------------------------- main
 def main() -> int:
     DOCS.mkdir(exist_ok=True)
@@ -435,6 +512,7 @@ def main() -> int:
                                        "counts": counts, "scorecard": score, "rows": rows, "near_misses": misses, "events": events},
                                       indent=1, default=to_json))
     INDEX_FILE.write_text(render_html(day, rows, counts, score, misses))
+    send_email(day, rows, misses, events, counts, score)
     print(f"{day}: {counts['qualified']} setups qualify, {len(rows)} listed, {len(events)} events")
     for e in events:
         print(f"  {e['event']:>9} {e['ticker']} @ {e['price']}")

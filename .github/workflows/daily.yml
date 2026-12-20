@@ -30,6 +30,12 @@ jobs:
 
       - name: Run the screen
         run: python screen.py
+        env:
+          # Optional email: add these as repository secrets (Settings -> Secrets and variables -> Actions)
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          EMAIL_ONLY_ON_EVENTS: ${{ vars.EMAIL_ONLY_ON_EVENTS }}
 
       - name: Save results
         run: |

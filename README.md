@@ -42,3 +42,16 @@ Under the main table, **Close, but not yet** lists leaders with a valid VCP that
 The page's scorecard fills in as setups hit their target or stop. After a few months, `history.csv` will show whether the rules actually work.
 
 *Educational screen output, not financial advice or trade calls.*
+
+## Daily email (optional)
+
+The robot can email you each run through your own Gmail. Your password never goes in the code: it's stored as an encrypted GitHub secret.
+
+1. Turn on 2-Step Verification for your Google account, then create an **App password** at https://myaccount.google.com/apppasswords (name it `swing-radar`). Copy the 16-character code.
+2. In this repo, go to **Settings → Secrets and variables → Actions → New repository secret**, and add:
+   - `GMAIL_USER`: your Gmail address
+   - `GMAIL_APP_PASSWORD`: the 16-character app password
+   - (optional) `EMAIL_TO`: a different address to send to
+3. Optional: to email only on days with news (a new setup, trigger, stop or target), open the **Variables** tab and add `EMAIL_ONLY_ON_EVENTS` = `true`.
+
+Without the secrets the robot still runs. It just skips the email.
