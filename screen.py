@@ -1,0 +1,398 @@
+"""Daily swing-setup screen for Lazy Radar.
+
+Runs after the US close (GitHub Actions, free). No API keys, no Claude usage.
+
+Method: a free port of the rules in tradermonty/claude-trading-skills
+(vcp-screener + breakout-trade-planner, MIT licence):
+  1. Universe: US stocks over $2bn market cap, over 1M shares/day, over $20
+     (Yahoo screener), plus anything in watchlist.txt.
+  2. Pre-screen (same as the Finviz screen used by hand): within 5% of the
+     52-week high, above the 20-day average, 50-day above 200-day, average
+     daily range over the last week under 3%.
+  3. Setup rules: all 7 Stage-2 trend checks, beats SPY over 6 months, base no
+     deeper than 8%, close within -5% to +3% of the pivot, stop no wider than 8%.
+  4. Levels: trigger = pivot + 0.1%, stop = base low - 1%, target = 2R.
+  5. Tracking: every listed setup is followed until it hits its target, its
+     stop, or drops off. Every event goes to docs/history.csv, so the hit
+     rate can be checked later.
+
+Educational screen output, not trade calls.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import math
+import sys
+import time
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pandas as pd
+import yfinance as yf
+
+ROOT = Path(__file__).resolve().parent
+DOCS = ROOT / "docs"
+STATE_FILE = DOCS / "state.json"
+LATEST_FILE = DOCS / "latest.json"
+HISTORY_FILE = DOCS / "history.csv"
+INDEX_FILE = DOCS / "index.html"
+WATCHLIST_FILE = ROOT / "watchlist.txt"
+
+# Rule settings (match the Lazy Radar table)
+MIN_MCAP = 2e9
+MIN_AVG_VOL = 1e6
+MIN_PRICE = 20
+NEAR_HIGH = 0.95          # close within 5% of the 52-week high
+MAX_WEEK_RANGE = 0.03     # average daily range over 5 days
+BASE_WINDOW = 40          # sessions used to find the pivot
+MAX_BASE_DEPTH = 0.08
+DIST_MIN, DIST_MAX = -0.05, 0.03
+MAX_RISK = 0.08
+PIVOT_BUFFER = 0.001
+STOP_BUFFER = 0.01
+TARGET_R = 2.0
+BREAKOUT_VOL = 1.4
+DROP_AFTER_SESSIONS = 10  # untriggered setups that stop qualifying drop off
+MAX_ROWS = 12
+
+SP500_CSV = "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv"
+HISTORY_FIELDS = ["date", "ticker", "event", "price", "trigger", "stop", "target", "r_multiple", "note"]
+
+
+# ---------------------------------------------------------------- universe
+def yahoo_universe() -> list[str]:
+    from yfinance import EquityQuery as Q
+
+    query = Q("and", [
+        Q("eq", ["region", "us"]),
+        Q("is-in", ["exchange", "NMS", "NYQ", "NGM", "NCM", "ASE"]),
+        Q("gt", ["intradaymarketcap", MIN_MCAP]),
+        Q("gt", ["avgdailyvol3m", MIN_AVG_VOL]),
+        Q("gt", ["intradayprice", MIN_PRICE]),
+    ])
+    tickers: list[str] = []
+    for offset in range(0, 3000, 250):
+        res = yf.screen(query, offset=offset, size=250, sortField="intradaymarketcap", sortAsc=False)
+        quotes = res.get("quotes", [])
+        tickers += [q["symbol"] for q in quotes if q.get("quoteType") == "EQUITY"]
+        if len(quotes) < 250:
+            break
+        time.sleep(1)
+    return tickers
+
+
+def sp500_universe() -> list[str]:
+    with urllib.request.urlopen(SP500_CSV, timeout=30) as r:
+        rows = csv.DictReader(io.StringIO(r.read().decode()))
+        return [row["Symbol"].replace(".", "-") for row in rows]
+
+
+def load_universe(state: dict) -> list[str]:
+    try:
+        tickers = yahoo_universe()
+        if len(tickers) < 300:
+            raise RuntimeError(f"only {len(tickers)} names from Yahoo screener")
+        source = "yahoo-screener"
+    except Exception as e:  # fall back so one broken endpoint doesn't kill the run
+        print(f"Yahoo screener failed ({e}); falling back to S&P 500 list")
+        tickers = sp500_universe()
+        source = "sp500-fallback"
+    extra = []
+    if WATCHLIST_FILE.exists():
+        for line in WATCHLIST_FILE.read_text().splitlines():
+            extra += [t.upper() for t in line.split("#", 1)[0].split()]
+    tracked = list(state.get("setups", {}).keys())
+    universe = sorted(set(tickers) | set(extra) | set(tracked))
+    print(f"Universe: {len(universe)} names ({source}, +{len(extra)} watchlist, +{len(tracked)} tracked)")
+    return universe
+
+
+# ---------------------------------------------------------------- prices
+def download(tickers: list[str]) -> dict[str, pd.DataFrame]:
+    out: dict[str, pd.DataFrame] = {}
+    for i in range(0, len(tickers), 200):
+        chunk = tickers[i:i + 200]
+        data = yf.download(chunk, period="13mo", interval="1d", group_by="ticker",
+                           auto_adjust=False, threads=True, progress=False)
+        for t in chunk:
+            try:
+                df = data[t] if isinstance(data.columns, pd.MultiIndex) else data
+                df = df[["High", "Low", "Close", "Volume"]].dropna()
+                if len(df) >= 210:
+                    out[t] = df
+            except KeyError:
+                pass
+        time.sleep(1)
+    return out
+
+
+# ---------------------------------------------------------------- rules
+def analyse(t: str, df: pd.DataFrame, spy_ret_6m: float) -> dict | None:
+    h, l, c, v = (df[k].to_numpy(dtype=float) for k in ("High", "Low", "Close", "Volume"))
+    n = len(c)
+    last = c[-1]
+
+    def sma(arr, k, back=0):
+        return arr[n - k - back:n - back].mean()
+
+    s20, s50, s150, s200 = sma(c, 20), sma(c, 50), sma(c, 150), sma(c, 200)
+    s200_prev = sma(c, 200, 21)
+    hi52, lo52 = h[-252:].max(), l[-252:].min()
+    week_range = ((h[-5:] - l[-5:]) / c[-5:]).mean()
+
+    pre = last >= NEAR_HIGH * hi52 and last > s20 and s50 > s200 and week_range < MAX_WEEK_RANGE
+
+    checks = [last > s150 and last > s200, s150 > s200, s200 > s200_prev,
+              s50 > s150 and s50 > s200, last > s50, last >= 1.3 * lo52, last >= 0.75 * hi52]
+    trend = sum(checks)
+    rs = (last / c[-127] - 1) - spy_ret_6m
+
+    prior_high = h[-BASE_WINDOW - 1:-1].max()
+    vol50 = v[-51:-1].mean()
+    breakout = last > prior_high and v[-1] >= BREAKOUT_VOL * vol50
+
+    # On a breakout day, measure the base that formed BEFORE today.
+    if breakout:
+        window_h, window_l = h[-BASE_WINDOW - 1:-1], l[-BASE_WINDOW - 1:-1]
+    else:
+        window_h, window_l = h[-BASE_WINDOW:], l[-BASE_WINDOW:]
+    pi = int(window_h.argmax())
+    pivot = window_h[pi]
+    base_low = window_l[pi:].min()
+    depth = 1 - base_low / pivot
+    dist = last / pivot - 1
+    pivot_date = df.index[len(df) - len(window_h) - (1 if breakout else 0) + pi]
+
+    trigger = pivot * (1 + PIVOT_BUFFER)
+    stop = base_low * (1 - STOP_BUFFER)
+    risk_from = last if breakout else trigger
+    risk = (risk_from - stop) / risk_from
+    target = risk_from + TARGET_R * (risk_from - stop)
+
+    qualifies = (pre and trend == 7 and rs > 0 and depth <= MAX_BASE_DEPTH
+                 and DIST_MIN <= dist <= DIST_MAX and 0 < risk <= MAX_RISK)
+    return {
+        "ticker": t, "close": round(last, 2), "high": round(h[-1], 2), "low": round(l[-1], 2),
+        "trend": trend, "rs_6m": round(rs * 100, 1), "pivot": round(pivot, 2),
+        "pivot_date": str(pivot_date.date()), "dist": round(dist * 100, 1),
+        "depth": round(depth * 100, 1), "vol_dryup": round(v[-10:].mean() / vol50, 2),
+        "vol_today": round(v[-1] / vol50, 2), "breakout": bool(breakout),
+        "trigger": round(trigger, 2), "stop": round(stop, 2), "risk": round(risk * 100, 1),
+        "target": round(target, 2), "pre": bool(pre), "qualifies": bool(qualifies),
+    }
+
+
+def status_for(a: dict) -> str:
+    if a["breakout"]:
+        return "Broke out"
+    if a["dist"] >= -1.5:
+        return "At pivot"
+    return "Near pivot"
+
+
+# ---------------------------------------------------------------- tracking
+def update_tracking(state: dict, results: dict[str, dict], day: str) -> list[dict]:
+    """Follow every listed setup and log what happens to it."""
+    events = []
+    setups = state.setdefault("setups", {})
+
+    def log(t, event, price, s, note=""):
+        r = ""
+        if s.get("entry") and event in ("target", "stopped"):
+            r = round((price - s["entry"]) / (s["entry"] - s["stop"]), 2)
+        events.append({"date": day, "ticker": t, "event": event, "price": round(price, 2),
+                       "trigger": s["trigger"], "stop": s["stop"], "target": s["target"],
+                       "r_multiple": r, "note": note})
+
+    # 1. existing setups
+    for t in list(setups):
+        s = setups[t]
+        a = results.get(t)
+        if a is None:
+            continue
+        if s["state"] == "watching":
+            if a["high"] >= s["trigger"]:
+                s.update(state="triggered", entry=s["trigger"], entry_date=day)
+                log(t, "triggered", s["trigger"], s)
+                if a["close"] < s["trigger"]:
+                    s["note"] = "faded"
+            elif a["qualifies"]:
+                s.update(trigger=a["trigger"], stop=a["stop"], target=a["target"], misses=0)
+            else:
+                s["misses"] = s.get("misses", 0) + 1
+                if s["misses"] >= DROP_AFTER_SESSIONS or a["low"] <= s["stop"]:
+                    log(t, "dropped", a["close"], s, "no longer qualifies")
+                    del setups[t]
+                    continue
+        if s["state"] == "triggered":
+            if a["low"] <= s["stop"]:
+                log(t, "stopped", s["stop"], s)
+                del setups[t]
+            elif a["high"] >= s["target"]:
+                log(t, "target", s["target"], s)
+                del setups[t]
+            else:
+                s["note"] = "faded" if a["close"] < s["entry"] else ""
+
+    # 2. new setups
+    for t, a in results.items():
+        if a["qualifies"] and t not in setups:
+            s = {"state": "watching", "first_seen": day, "trigger": a["trigger"], "stop": a["stop"],
+                 "target": a["target"], "misses": 0}
+            if a["breakout"]:
+                s.update(state="triggered", entry=a["close"], entry_date=day)
+                log(t, "breakout", a["close"], s)
+            else:
+                log(t, "added", a["close"], s)
+            setups[t] = s
+    return events
+
+
+def build_rows(state: dict, results: dict[str, dict]) -> list[dict]:
+    rows = []
+    for t, s in state.get("setups", {}).items():
+        a = results.get(t)
+        if not a:
+            continue
+        if s["state"] == "triggered":
+            status = "Triggered, faded" if s.get("note") == "faded" else "In play"
+            if s.get("entry_date") == s.get("first_seen") and a["breakout"]:
+                status = "Broke out"
+        else:
+            status = status_for(a)
+        entry = s.get("entry") or s["trigger"]
+        rows.append({**a, "status": status, "trigger": s["trigger"], "stop": s["stop"],
+                     "target": s["target"], "risk": round((entry - s["stop"]) / entry * 100, 1),
+                     "first_seen": s["first_seen"], "state": s["state"]})
+    order = {"Broke out": 0, "At pivot": 1, "Near pivot": 2, "In play": 3, "Triggered, faded": 4}
+    rows.sort(key=lambda r: (order.get(r["status"], 9), r["risk"]))
+    return rows[:MAX_ROWS]
+
+
+# ---------------------------------------------------------------- output
+def append_history(events: list[dict]) -> None:
+    new = not HISTORY_FILE.exists()
+    with HISTORY_FILE.open("a", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=HISTORY_FIELDS)
+        if new:
+            w.writeheader()
+        w.writerows(events)
+
+
+def scorecard() -> dict:
+    if not HISTORY_FILE.exists():
+        return {"closed": 0}
+    df = pd.read_csv(HISTORY_FILE)
+    closed = df[df["event"].isin(["target", "stopped"])]
+    if closed.empty:
+        return {"closed": 0}
+    wins = (closed["event"] == "target").sum()
+    r = pd.to_numeric(closed["r_multiple"], errors="coerce")
+    return {"closed": int(len(closed)), "wins": int(wins),
+            "win_rate": round(wins / len(closed) * 100), "avg_r": round(float(r.mean()), 2)}
+
+
+def render_html(day: str, rows: list[dict], counts: dict, score: dict) -> str:
+    chip = {"Broke out": "#15171A;color:#F6F5F0", "At pivot": "#0F766E;color:#fff",
+            "Near pivot": "#E6F2F0;color:#0F5F58", "In play": "#E6F2F0;color:#0F5F58",
+            "Triggered, faded": "#FDE8D7;color:#7C2D12"}
+    body = "".join(
+        f"<tr><th scope='row'>{r['ticker']}</th>"
+        f"<td><span class='chip' style='background:{chip.get(r['status'], '#ECEAE3;color:#3F444A')}'>{r['status']}</span></td>"
+        f"<td>{r['close']:.2f}</td><td class='trig'>{r['trigger']:.2f}</td><td class='stop'>{r['stop']:.2f}</td>"
+        f"<td>{r['risk']:.1f}%</td><td>{r['target']:.2f}</td><td>{r['depth']:.1f}%</td><td>{r['vol_dryup']:.2f}×</td></tr>"
+        for r in rows) or "<tr><td colspan='9'>No setups pass the rules today.</td></tr>"
+    sc = (f"{score['closed']} closed · {score['win_rate']}% hit target · average {score['avg_r']}R"
+          if score.get("closed") else "No closed trades yet. The scorecard fills in as setups hit target or stop.")
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lazy Radar · Daily swing screen</title>
+<style>
+body{{margin:0;background:#F6F5F0;color:#15171A;font:14px/1.5 Inter,system-ui,sans-serif}}
+main{{max-width:980px;margin:0 auto;padding:24px 16px}}
+h1{{font:700 24px 'Space Grotesk',system-ui,sans-serif;margin:0 0 4px}}
+.sub{{color:#5A5F66;font-size:12.5px;margin:0 0 16px}}
+.box{{background:#fff;border:1px solid #E3E1D9;border-radius:14px;padding:14px;overflow-x:auto}}
+table{{border-collapse:collapse;width:100%;min-width:720px;font-family:ui-monospace,Menlo,monospace;font-size:13px}}
+th,td{{padding:8px 10px;border-bottom:1px solid #ECEAE3;text-align:right}}
+th[scope=row],thead th:first-child,thead th:nth-child(2),td:nth-child(2){{text-align:left}}
+thead th{{font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:#5A5F66;border-bottom:1.5px solid #15171A}}
+.trig{{color:#0F766E;font-weight:700}}.stop{{color:#7C2D12}}
+.chip{{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;padding:3px 7px;border-radius:4px;white-space:nowrap}}
+.note{{color:#5A5F66;font-size:12px;margin:12px 0 0}}
+</style></head><body><main>
+<h1>Daily swing screen</h1>
+<p class="sub">US close {day} · {counts['universe']} stocks checked · {counts['pre']} passed the pre-screen · {counts['qualified']} met every rule · updated automatically</p>
+<div class="box"><table>
+<thead><tr><th>Ticker</th><th>Status</th><th>Close</th><th>Trigger</th><th>Stop</th><th>Risk</th><th>Target (2R)</th><th>Base</th><th>Vol dry-up</th></tr></thead>
+<tbody>{body}</tbody></table></div>
+<p class="note"><b>Scorecard:</b> {sc} · <a href="history.csv">full history (CSV)</a> · <a href="latest.json">latest.json</a></p>
+<p class="note">Rules: all 7 Stage-2 trend checks, beats SPY over 6 months, base ≤8% deep, close within −5% to +3% of the pivot, stop ≤8% wide. Trigger = pivot + 0.1%; stop = base low − 1%; target = 2× risk. Method from tradermonty/claude-trading-skills (vcp-screener, breakout-trade-planner, MIT). Prices from Yahoo Finance via yfinance. Educational screen output, not financial advice or trade calls.</p>
+</main></body></html>
+"""
+
+
+def to_json(x):
+    """Turn numpy numbers into plain JSON values."""
+    if hasattr(x, "item"):
+        x = x.item()
+    if isinstance(x, float) and math.isnan(x):
+        return None
+    return x
+
+
+# ---------------------------------------------------------------- main
+def main() -> int:
+    DOCS.mkdir(exist_ok=True)
+    state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
+
+    spy = download(["SPY"]).get("SPY")
+    if spy is None:
+        print("Could not download SPY; aborting so the run shows as failed.")
+        return 1
+    day = str(spy.index[-1].date())
+    if state.get("last_day") == day and "--force" not in sys.argv:
+        print(f"Already ran for {day} (market holiday or rerun). Nothing to do.")
+        return 0
+    spy_c = spy["Close"].to_numpy(dtype=float)
+    spy_ret = spy_c[-1] / spy_c[-127] - 1
+
+    universe = load_universe(state)
+    prices = download(universe)
+    results: dict[str, dict] = {}
+    for t, df in prices.items():
+        if str(df.index[-1].date()) != day:
+            continue  # stale or halted
+        try:
+            a = analyse(t, df, spy_ret)
+            if a:
+                results[t] = a
+        except Exception as e:
+            print(f"{t}: {e}")
+
+    events = update_tracking(state, results, day)
+    rows = build_rows(state, results)
+    state["last_day"] = day
+    append_history(events)
+    score = scorecard()
+    counts = {"universe": len(prices),
+              "pre": sum(1 for a in results.values() if a["pre"]),
+              "qualified": sum(1 for a in results.values() if a["qualifies"])}
+
+    STATE_FILE.write_text(json.dumps(state, indent=1, sort_keys=True, default=to_json))
+    LATEST_FILE.write_text(json.dumps({"date": day, "generated": datetime.now(timezone.utc).isoformat(timespec="minutes"),
+                                       "counts": counts, "scorecard": score, "rows": rows, "events": events},
+                                      indent=1, default=to_json))
+    INDEX_FILE.write_text(render_html(day, rows, counts, score))
+    print(f"{day}: {counts['qualified']} setups qualify, {len(rows)} listed, {len(events)} events")
+    for e in events:
+        print(f"  {e['event']:>9} {e['ticker']} @ {e['price']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

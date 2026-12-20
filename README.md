@@ -1,0 +1,40 @@
+# Swing Radar
+
+A free daily swing-setup screen for Lazy Radar. It runs on GitHub Actions after every US close, needs no API keys, and uses no Claude usage.
+
+- `screen.py` runs the screen and tracks every setup until it hits its target, hits its stop, or drops off
+- `.github/workflows/daily.yml` sets the timer: 22:30 UK time, Monday to Friday
+- `watchlist.txt` lists extra tickers to check every day
+- `docs/` holds the output: `index.html` (the daily page), `latest.json`, `history.csv` and `state.json`
+
+## Set-up (about 5 minutes)
+
+1. **Create the repo.** On github.com, click **New repository**. Name it `swing-radar`, make it **Public** (free GitHub Pages needs that), and click **Create repository**.
+2. **Upload the files.** On the empty repo page, click **uploading an existing file**. Drag in everything from the unzipped folder, then click **Commit changes**.
+   - On a Mac, Finder hides the `.github` folder. Press **Cmd + Shift + .** to show it before dragging.
+   - If the `.github` folder still doesn't upload, use **Add file → Create new file**. Name it `.github/workflows/daily.yml`, paste in the contents of that file, and commit.
+3. **Run it once.** Open the **Actions** tab and enable workflows if GitHub asks. Click **Daily swing screen**, then **Run workflow**. The first run takes about 3–5 minutes and creates the `docs/` folder.
+4. **Turn on the page.** Go to **Settings → Pages**. Under *Build and deployment*, choose **Deploy from a branch**, select branch `main` and folder `/docs`, and click **Save**. After a minute, your page is at `https://YOUR-USERNAME.github.io/swing-radar/`.
+
+That's it. From then on it runs by itself every weekday. On market holidays it sees that nothing has changed and skips the update.
+
+## If something breaks
+
+- GitHub emails you when a run fails. Open the run in the **Actions** tab to see the error.
+- **Push refused (403):** go to **Settings → Actions → General → Workflow permissions** and choose **Read and write permissions**.
+- **Yahoo errors:** `yfinance` is free and unofficial, so it sometimes breaks after Yahoo changes something. Usually the fix is to rerun the next day, or to bump the version in `requirements.txt`. If the Yahoo screener fails, the script falls back to the S&P 500 list by itself.
+
+## The rules
+
+These are ported from tradermonty/claude-trading-skills (vcp-screener + breakout-trade-planner, MIT licence):
+
+1. Universe: US stocks over $2bn market cap, over 1M shares a day and over $20, plus `watchlist.txt`.
+2. Pre-screen: within 5% of the 52-week high, above the 20-day average, 50-day above 200-day, and calm trading (average daily range under 3% over the last week).
+3. Setup: all 7 Stage-2 trend checks pass, the stock beats SPY over 6 months, the base is no deeper than 8%, the close is within −5% to +3% of the pivot, and the stop is no wider than 8%.
+4. Levels: trigger = pivot + 0.1%, stop = base low − 1%, target = 2× the risk.
+
+You can change any of these numbers at the top of `screen.py`.
+
+The page's scorecard fills in as setups hit their target or stop. After a few months, `history.csv` will show whether the rules actually work.
+
+*Educational screen output, not financial advice or trade calls.*

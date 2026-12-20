@@ -1,0 +1,44 @@
+name: Daily swing screen
+
+on:
+  schedule:
+    # 22:30 UTC, Monday to Friday: after the US close all year round
+    - cron: "30 22 * * 1-5"
+  workflow_dispatch: {}  # adds a "Run workflow" button for manual runs
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-screen
+  cancel-in-progress: false
+
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Run the screen
+        run: python screen.py
+
+      - name: Save results
+        run: |
+          git config user.name "swing-radar-bot"
+          git config user.email "swing-radar-bot@users.noreply.github.com"
+          git add docs
+          if git diff --cached --quiet; then
+            echo "No changes to save."
+          else
+            git commit -m "Screen for $(jq -r .date docs/latest.json)"
+            git push
+          fi
