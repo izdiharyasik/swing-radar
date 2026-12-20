@@ -4,7 +4,12 @@ on:
   schedule:
     # 22:30 UTC, Monday to Friday: after the US close all year round
     - cron: "30 22 * * 1-5"
-  workflow_dispatch: {}  # adds a "Run workflow" button for manual runs
+  workflow_dispatch:  # adds a "Run workflow" button for manual runs
+    inputs:
+      test_email:
+        description: "Only re-send the latest results by email (no new screen)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -29,7 +34,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run the screen
-        run: python screen.py
+        run: python screen.py ${{ inputs.test_email && '--test-email' || '' }}
         env:
           # Optional email: add these as repository secrets (Settings -> Secrets and variables -> Actions)
           GMAIL_USER: ${{ secrets.GMAIL_USER }}

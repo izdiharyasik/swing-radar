@@ -464,6 +464,10 @@ def send_email(day: str, rows: list[dict], misses: list[dict], events: list[dict
 # ---------------------------------------------------------------- main
 def main() -> int:
     DOCS.mkdir(exist_ok=True)
+    if "--test-email" in sys.argv:  # re-send the latest results without re-screening
+        d = json.loads(LATEST_FILE.read_text())
+        send_email(d["date"], d["rows"], d.get("near_misses", []), d.get("events", []), d["counts"], d["scorecard"])
+        return 0
     state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
     if state.get("rules_version") != RULES_VERSION:
         old = state.get("rules_version", 1)
