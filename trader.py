@@ -311,6 +311,7 @@ def main() -> int:
         log = run(api, latest, bot, fx, env, today)
     except Exception as e:
         print(f"Trader: FAILED ({e}). No further orders sent this run.")
+        bot["env"] = env
         bot.setdefault("errors", []).append({"date": today, "error": str(e)[:300]})
         bot["errors"] = bot["errors"][-10:]
         BOT_FILE.write_text(json.dumps(bot, indent=1))
