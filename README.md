@@ -5,6 +5,7 @@ A free daily swing-setup screen for Lazy Radar. It runs on GitHub Actions after 
 - `screen.py` runs the screen and tracks every setup until it hits its target, hits its stop, or drops off
 - `.github/workflows/daily.yml` sets the timer: 22:30 UK time, Monday to Friday
 - `watchlist.txt` lists extra tickers to check every day
+- `vendor/` holds the VCP detector, copied unchanged from tradermonty/claude-trading-skills (MIT)
 - `docs/` holds the output: `index.html` (the daily page), `latest.json`, `history.csv` and `state.json`
 
 ## Set-up (about 5 minutes)
@@ -30,8 +31,10 @@ These are ported from tradermonty/claude-trading-skills (vcp-screener + breakout
 
 1. Universe: US stocks over $2bn market cap, over 1M shares a day and over $20, plus `watchlist.txt`.
 2. Pre-screen: within 5% of the 52-week high, above the 20-day average, 50-day above 200-day, and calm trading (average daily range under 3% over the last week).
-3. Setup: all 7 Stage-2 trend checks pass, the stock beats SPY over 6 months, the base is no deeper than 8%, the close is within −5% to +3% of the pivot, and the stop is no wider than 8%.
-4. Levels: trigger = pivot + 0.1%, stop = base low − 1%, target = 2× the risk.
+3. Setup: all 7 Stage-2 trend checks pass, the stock beats SPY over 6 months, and the repo's own VCP detector (copied into `vendor/`) finds a valid pattern: 2 or more contractions, the first at least 8% deep, each roughly 25% tighter than the one before. The close must be within −5% to +3% of the pivot, and the stop no wider than 8%.
+4. Levels: trigger = VCP pivot + 0.1%, stop = low of the final contraction − 1%, target = 2× the risk.
+
+If you change the rules, raise `RULES_VERSION` in `screen.py`. Tracking then restarts cleanly, and the old history is kept as `docs/history-rules-vN.csv`.
 
 You can change any of these numbers at the top of `screen.py`.
 

@@ -9,9 +9,12 @@ Method: a free port of the rules in tradermonty/claude-trading-skills
   2. Pre-screen (same as the Finviz screen used by hand): within 5% of the
      52-week high, above the 20-day average, 50-day above 200-day, average
      daily range over the last week under 3%.
-  3. Setup rules: all 7 Stage-2 trend checks, beats SPY over 6 months, base no
-     deeper than 8%, close within -5% to +3% of the pivot, stop no wider than 8%.
-  4. Levels: trigger = pivot + 0.1%, stop = base low - 1%, target = 2R.
+  3. Setup rules: all 7 Stage-2 trend checks, beats SPY over 6 months, and a
+     valid VCP from the repo's own detector (vendor/vcp_pattern_calculator.py:
+     2+ contractions, first one at least 8% deep, each about 25% tighter).
+     Close within -5% to +3% of the pivot, stop no wider than 8%.
+  4. Levels: trigger = VCP pivot + 0.1%, stop = low of the final contraction
+     - 1%, target = 2R.
   5. Tracking: every listed setup is followed until it hits its target, its
      stop, or drops off. Every event goes to docs/history.csv, so the hit
      rate can be checked later.
@@ -34,6 +37,9 @@ from pathlib import Path
 import pandas as pd
 import yfinance as yf
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "vendor"))
+from vcp_pattern_calculator import calculate_vcp_pattern  # noqa: E402  (MIT, tradermonty)
+
 ROOT = Path(__file__).resolve().parent
 DOCS = ROOT / "docs"
 STATE_FILE = DOCS / "state.json"
@@ -48,8 +54,8 @@ MIN_AVG_VOL = 1e6
 MIN_PRICE = 20
 NEAR_HIGH = 0.95          # close within 5% of the 52-week high
 MAX_WEEK_RANGE = 0.03     # average daily range over 5 days
-BASE_WINDOW = 40          # sessions used to find the pivot
-MAX_BASE_DEPTH = 0.08
+VCP_LOOKBACK = 120        # sessions given to the VCP detector
+RULES_VERSION = 2         # bump when the rules change: tracking restarts, old history is archived
 DIST_MIN, DIST_MAX = -0.05, 0.03
 MAX_RISK = 0.08
 PIVOT_BUFFER = 0.001
@@ -121,7 +127,7 @@ def download(tickers: list[str]) -> dict[str, pd.DataFrame]:
         for t in chunk:
             try:
                 df = data[t] if isinstance(data.columns, pd.MultiIndex) else data
-                df = df[["High", "Low", "Close", "Volume"]].dropna()
+                df = df[["Open", "High", "Low", "Close", "Volume"]].dropna()
                 if len(df) >= 210:
                     out[t] = df
             except KeyError:
@@ -131,6 +137,14 @@ def download(tickers: list[str]) -> dict[str, pd.DataFrame]:
 
 
 # ---------------------------------------------------------------- rules
+def vcp_for(df: pd.DataFrame, end: int) -> dict:
+    """Run the repo's VCP detector on bars up to (not including) index `end`."""
+    sub = df.iloc[max(0, end - VCP_LOOKBACK):end]
+    bars = [{"date": str(d.date()), "open": float(r.Open), "high": float(r.High), "low": float(r.Low),
+             "close": float(r.Close), "volume": float(r.Volume)} for d, r in sub.iterrows()]
+    return calculate_vcp_pattern(bars[::-1], lookback_days=VCP_LOOKBACK)  # newest first
+
+
 def analyse(t: str, df: pd.DataFrame, spy_ret_6m: float) -> dict | None:
     h, l, c, v = (df[k].to_numpy(dtype=float) for k in ("High", "Low", "Close", "Volume"))
     n = len(c)
@@ -151,35 +165,37 @@ def analyse(t: str, df: pd.DataFrame, spy_ret_6m: float) -> dict | None:
     trend = sum(checks)
     rs = (last / c[-127] - 1) - spy_ret_6m
 
-    prior_high = h[-BASE_WINDOW - 1:-1].max()
     vol50 = v[-51:-1].mean()
-    breakout = last > prior_high and v[-1] >= BREAKOUT_VOL * vol50
 
-    # On a breakout day, measure the base that formed BEFORE today.
-    if breakout:
-        window_h, window_l = h[-BASE_WINDOW - 1:-1], l[-BASE_WINDOW - 1:-1]
-    else:
-        window_h, window_l = h[-BASE_WINDOW:], l[-BASE_WINDOW:]
-    pi = int(window_h.argmax())
-    pivot = window_h[pi]
-    base_low = window_l[pi:].min()
-    depth = 1 - base_low / pivot
+    # A breakout is today's close above the pivot of the pattern that formed up to yesterday.
+    prev = vcp_for(df, n - 1)
+    breakout = bool(prev.get("valid_vcp") and prev.get("pivot_price")
+                    and last > prev["pivot_price"] and v[-1] >= BREAKOUT_VOL * vol50)
+    vcp = prev if breakout else vcp_for(df, n)
+    contractions = vcp.get("contractions") or []
+    if not vcp.get("pivot_price") or not contractions:
+        return None  # no pattern at all
+    base = {"ok": bool(vcp.get("valid_vcp")), "pivot": float(vcp["pivot_price"]),
+            "final_low": float(contractions[-1]["low_price"]),
+            "t1": contractions[0]["depth_pct"] / 100, "final": contractions[-1]["depth_pct"] / 100,
+            "count": len(contractions), "days": vcp.get("pattern_duration_days") or 0}
+
+    pivot = base["pivot"]
     dist = last / pivot - 1
-    pivot_date = df.index[len(df) - len(window_h) - (1 if breakout else 0) + pi]
-
     trigger = pivot * (1 + PIVOT_BUFFER)
-    stop = base_low * (1 - STOP_BUFFER)
+    stop = base["final_low"] * (1 - STOP_BUFFER)
     risk_from = last if breakout else trigger
     risk = (risk_from - stop) / risk_from
     target = risk_from + TARGET_R * (risk_from - stop)
 
-    qualifies = (pre and trend == 7 and rs > 0 and depth <= MAX_BASE_DEPTH
+    qualifies = (pre and trend == 7 and rs > 0 and base["ok"]
                  and DIST_MIN <= dist <= DIST_MAX and 0 < risk <= MAX_RISK)
     return {
         "ticker": t, "close": round(last, 2), "high": round(h[-1], 2), "low": round(l[-1], 2),
         "trend": trend, "rs_6m": round(rs * 100, 1), "pivot": round(pivot, 2),
-        "pivot_date": str(pivot_date.date()), "dist": round(dist * 100, 1),
-        "depth": round(depth * 100, 1), "vol_dryup": round(v[-10:].mean() / vol50, 2),
+        "dist": round(dist * 100, 1), "contractions": base["count"],
+        "base_weeks": round(base["days"] / 5, 1), "t1": round(base["t1"] * 100, 1),
+        "depth": round(base["final"] * 100, 1), "vol_dryup": round(v[-10:].mean() / vol50, 2),
         "vol_today": round(v[-1] / vol50, 2), "breakout": bool(breakout),
         "trigger": round(trigger, 2), "stop": round(stop, 2), "risk": round(risk * 100, 1),
         "target": round(target, 2), "pre": bool(pre), "qualifies": bool(qualifies),
@@ -304,8 +320,8 @@ def render_html(day: str, rows: list[dict], counts: dict, score: dict) -> str:
         f"<tr><th scope='row'>{r['ticker']}</th>"
         f"<td><span class='chip' style='background:{chip.get(r['status'], '#ECEAE3;color:#3F444A')}'>{r['status']}</span></td>"
         f"<td>{r['close']:.2f}</td><td class='trig'>{r['trigger']:.2f}</td><td class='stop'>{r['stop']:.2f}</td>"
-        f"<td>{r['risk']:.1f}%</td><td>{r['target']:.2f}</td><td>{r['depth']:.1f}%</td><td>{r['vol_dryup']:.2f}×</td></tr>"
-        for r in rows) or "<tr><td colspan='9'>No setups pass the rules today.</td></tr>"
+        f"<td>{r['risk']:.1f}%</td><td>{r['target']:.2f}</td><td>{r['base_weeks']:.0f} wk</td><td>{r['contractions']}× · {r['t1']:.0f}% → {r['depth']:.0f}%</td><td>{r['vol_dryup']:.2f}×</td></tr>"
+        for r in rows) or "<tr><td colspan='10'>No setups pass the rules today.</td></tr>"
     sc = (f"{score['closed']} closed · {score['win_rate']}% hit target · average {score['avg_r']}R"
           if score.get("closed") else "No closed trades yet. The scorecard fills in as setups hit target or stop.")
     return f"""<!doctype html>
@@ -328,10 +344,10 @@ thead th{{font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:#5
 <h1>Daily swing screen</h1>
 <p class="sub">US close {day} · {counts['universe']} stocks checked · {counts['pre']} passed the pre-screen · {counts['qualified']} met every rule · updated automatically</p>
 <div class="box"><table>
-<thead><tr><th>Ticker</th><th>Status</th><th>Close</th><th>Trigger</th><th>Stop</th><th>Risk</th><th>Target (2R)</th><th>Base</th><th>Vol dry-up</th></tr></thead>
+<thead><tr><th>Ticker</th><th>Status</th><th>Close</th><th>Trigger</th><th>Stop</th><th>Risk</th><th>Target (2R)</th><th>Base</th><th>Pullbacks</th><th>Vol dry-up</th></tr></thead>
 <tbody>{body}</tbody></table></div>
 <p class="note"><b>Scorecard:</b> {sc} · <a href="history.csv">full history (CSV)</a> · <a href="latest.json">latest.json</a></p>
-<p class="note">Rules: all 7 Stage-2 trend checks, beats SPY over 6 months, base ≤8% deep, close within −5% to +3% of the pivot, stop ≤8% wide. Trigger = pivot + 0.1%; stop = base low − 1%; target = 2× risk. Method from tradermonty/claude-trading-skills (vcp-screener, breakout-trade-planner, MIT). Prices from Yahoo Finance via yfinance. Educational screen output, not financial advice or trade calls.</p>
+<p class="note">Rules: all 7 Stage-2 trend checks, beats SPY over 6 months, a valid VCP from the repo's own detector (2+ contractions, first at least 8% deep, each about 25% tighter), close within −5% to +3% of the pivot, stop ≤8% wide. Trigger = VCP pivot + 0.1%; stop = low of the final contraction − 1%; target = 2× risk. Pullbacks column: first → final. Vol dry-up: last 10 days vs 50-day average volume. Method from tradermonty/claude-trading-skills (vcp-screener, breakout-trade-planner, MIT). Prices from Yahoo Finance via yfinance. Educational screen output, not financial advice or trade calls.</p>
 </main></body></html>
 """
 
@@ -349,6 +365,12 @@ def to_json(x):
 def main() -> int:
     DOCS.mkdir(exist_ok=True)
     state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
+    if state.get("rules_version") != RULES_VERSION:
+        old = state.get("rules_version", 1)
+        if HISTORY_FILE.exists():
+            HISTORY_FILE.rename(DOCS / f"history-rules-v{old}.csv")
+        print(f"Rules changed (v{old} -> v{RULES_VERSION}): restarting tracking, old history archived.")
+        state = {"rules_version": RULES_VERSION}
 
     spy = download(["SPY"]).get("SPY")
     if spy is None:
