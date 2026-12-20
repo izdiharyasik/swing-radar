@@ -2,8 +2,11 @@ name: Daily swing screen
 
 on:
   schedule:
-    # 22:30 UTC, Monday to Friday: after the US close all year round
+    # 22:30 UTC, Monday to Friday: after the US close all year round -> screen + trader + email
     - cron: "30 22 * * 1-5"
+    # During US hours, trader only: puts stop-losses on entries that filled today
+    - cron: "45 15 * * 1-5"
+    - cron: "15 19 * * 1-5"
   workflow_dispatch:  # adds a "Run workflow" button for manual runs
     inputs:
       test_email:
@@ -22,6 +25,20 @@ jobs:
   screen:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Optional email: repository secrets (Settings -> Secrets and variables -> Actions)
+      GMAIL_USER: ${{ secrets.GMAIL_USER }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      EMAIL_TO: ${{ secrets.EMAIL_TO }}
+      EMAIL_ONLY_ON_EVENTS: ${{ vars.EMAIL_ONLY_ON_EVENTS }}
+      # Optional Trading 212 bot: secrets T212_API_KEY / T212_API_SECRET.
+      # It uses the DEMO account unless the repository VARIABLE T212_ENV is exactly "live".
+      T212_API_KEY: ${{ secrets.T212_API_KEY }}
+      T212_API_SECRET: ${{ secrets.T212_API_SECRET }}
+      T212_ENV: ${{ vars.T212_ENV }}
+      RISK_GBP: ${{ vars.RISK_GBP }}
+      MAX_OPEN: ${{ vars.MAX_OPEN }}
+      DAYTIME: ${{ github.event.schedule == '45 15 * * 1-5' || github.event.schedule == '15 19 * * 1-5' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,16 +50,26 @@ jobs:
       - name: Install
         run: pip install -r requirements.txt
 
+      - name: Test email only
+        if: ${{ inputs.test_email }}
+        run: python screen.py --test-email
+
       - name: Run the screen
-        run: python screen.py ${{ inputs.test_email && '--test-email' || '' }}
+        if: ${{ !inputs.test_email && env.DAYTIME != 'true' }}
+        run: python screen.py
         env:
-          # Optional email: add these as repository secrets (Settings -> Secrets and variables -> Actions)
-          GMAIL_USER: ${{ secrets.GMAIL_USER }}
-          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          EMAIL_TO: ${{ secrets.EMAIL_TO }}
-          EMAIL_ONLY_ON_EVENTS: ${{ vars.EMAIL_ONLY_ON_EVENTS }}
+          EMAIL_DEFER: "true"
+
+      - name: Trading 212 bot
+        if: ${{ !inputs.test_email }}
+        run: python trader.py
+
+      - name: Email
+        if: ${{ always() && !inputs.test_email && env.DAYTIME != 'true' }}
+        run: python screen.py --email
 
       - name: Save results
+        if: ${{ always() }}
         run: |
           git config user.name "swing-radar-bot"
           git config user.email "swing-radar-bot@users.noreply.github.com"
@@ -50,6 +77,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to save."
           else
-            git commit -m "Screen for $(jq -r .date docs/latest.json)"
+            git commit -m "Update for $(jq -r .date docs/latest.json) ($(date -u +%H:%M) UTC)"
+            git pull --rebase -q || true
             git push
           fi

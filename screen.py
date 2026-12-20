@@ -390,6 +390,31 @@ def to_json(x):
 PAGE_URL = "https://izdiharyasik.github.io/swing-radar/"
 
 
+def bot_section() -> tuple[list[str], str]:
+    """Trading 212 bot activity for the email (empty if the bot isn't set up)."""
+    f = DOCS / "bot.json"
+    if not f.exists():
+        return [], ""
+    bot = json.loads(f.read_text())
+    env = "DEMO (practice money)" if bot.get("env") != "live" else "LIVE (real money)"
+    acts = [f"{a['ticker']} {a['event']}" + (f" @ {a['price']}" if a.get("price") != "" else "")
+            + (f" (£{a['pnl_gbp']:+})" if a.get("pnl_gbp") not in ("", None) else "")
+            + (f" - {a['note']}" if a.get("note") else "") for a in bot.get("last_log", [])]
+    book = [f"{s} {t['state']}: qty {t['qty']}, trigger {t['trigger']:.2f}, stop {t['stop']:.2f}, target {t['target']:.2f}"
+            for s, t in bot.get("trades", {}).items()]
+    err = bot.get("errors", [])[-1:] if bot.get("errors") and bot["errors"][-1]["date"] == bot.get("last_run") else []
+    txt = [f"Trading 212 bot · {env}"] + ["  Today: " + ("; ".join(acts) if acts else "no orders")] \
+        + [f"  {b}" for b in book] + ([f"  ERROR: {err[0]['error']}"] if err else [])
+    colour = "#0F766E" if bot.get("env") != "live" else "#B45309"
+    html = (f"<div style='background:#fff;border:1px solid #E3E1D9;border-radius:10px;padding:12px 14px;margin-top:12px'>"
+            f"<p style='margin:0 0 4px;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:{colour};font-weight:bold'>Trading 212 bot · {env}</p>"
+            f"<p style='margin:0 0 6px;font-size:13px'>{'<br>'.join(acts) if acts else 'No orders today.'}</p>"
+            + (f"<p style='margin:0;font:12px Menlo,monospace;color:#3F444A'>{'<br>'.join(book)}</p>" if book else "")
+            + (f"<p style='margin:6px 0 0;font-size:12px;color:#7C2D12'><b>Error:</b> {err[0]['error']}</p>" if err else "")
+            + "</div>")
+    return txt, html
+
+
 def send_email(day: str, rows: list[dict], misses: list[dict], events: list[dict], counts: dict, score: dict) -> None:
     """Email the day's screen via Gmail. Needs repo secrets GMAIL_USER and GMAIL_APP_PASSWORD.
 
@@ -448,6 +473,11 @@ def send_email(day: str, rows: list[dict], misses: list[dict], events: list[dict
 <p style="font-size:11px;color:#5A5F66;margin:0">Screen output from fixed rules (tradermonty/claude-trading-skills, MIT; prices from Yahoo Finance). Not trade calls or financial advice. Capital at risk.</p>
 </div></div>"""
 
+    bot_txt, bot_html = bot_section()
+    if bot_txt:
+        lines[-3:-3] = [""] + bot_txt
+        html = html.replace("<p style=\"font-size:12px;color:#5A5F66;margin:12px 0\"><b>Scorecard:</b>", bot_html
+                            + "<p style=\"font-size:12px;color:#5A5F66;margin:12px 0\"><b>Scorecard:</b>", 1)
     msg = EmailMessage()
     msg["Subject"], msg["From"], msg["To"] = subject, f"Swing Radar <{user}>", to
     msg.set_content("\n".join(lines))
@@ -464,8 +494,14 @@ def send_email(day: str, rows: list[dict], misses: list[dict], events: list[dict
 # ---------------------------------------------------------------- main
 def main() -> int:
     DOCS.mkdir(exist_ok=True)
-    if "--test-email" in sys.argv:  # re-send the latest results without re-screening
+    if "--test-email" in sys.argv or "--email" in sys.argv:
+        # --email: send today's results (after trader.py ran); skipped if the screen didn't run today
+        # --test-email: re-send the latest results whatever their age
         d = json.loads(LATEST_FILE.read_text())
+        age_h = (datetime.now(timezone.utc) - datetime.fromisoformat(d["generated"])).total_seconds() / 3600
+        if "--email" in sys.argv and age_h > 3:
+            print("Email: no new screen today (holiday or rerun), skipping.")
+            return 0
         send_email(d["date"], d["rows"], d.get("near_misses", []), d.get("events", []), d["counts"], d["scorecard"])
         return 0
     state = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
@@ -516,7 +552,8 @@ def main() -> int:
                                        "counts": counts, "scorecard": score, "rows": rows, "near_misses": misses, "events": events},
                                       indent=1, default=to_json))
     INDEX_FILE.write_text(render_html(day, rows, counts, score, misses))
-    send_email(day, rows, misses, events, counts, score)
+    if os.environ.get("EMAIL_DEFER", "").lower() != "true":  # the workflow emails after trader.py instead
+        send_email(day, rows, misses, events, counts, score)
     print(f"{day}: {counts['qualified']} setups qualify, {len(rows)} listed, {len(events)} events")
     for e in events:
         print(f"  {e['event']:>9} {e['ticker']} @ {e['price']}")

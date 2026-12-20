@@ -55,3 +55,24 @@ The robot can email you each run through your own Gmail. Your password never goe
 3. Optional: to email only on days with news (a new setup, trigger, stop or target), open the **Variables** tab and add `EMAIL_ONLY_ON_EVENTS` = `true`.
 
 Without the secrets the robot still runs. It just skips the email.
+
+## Trading 212 bot (optional, demo by default)
+
+`trader.py` turns the screen's setups into orders on Trading 212:
+
+- **Entry:** a buy stop-limit at the trigger, with the limit 3% above it, so it never chases a big gap up. It only takes fresh setups ("At pivot" / "Near pivot"), never ones that already broke out.
+- **Stop:** once filled, a sell stop at the screen's stop level (good till cancelled). Extra runs at 15:45 and 19:15 UTC put stops on same-day fills quickly.
+- **Target:** when a daily close is at or above the 2R target, it cancels the stop and sells at the next open.
+- **Size:** quantity = `RISK_GBP` ÷ (trigger − stop), converted to GBP, so a stop-out costs about `RISK_GBP` before costs and gaps.
+- **Limits:** at most `MAX_OPEN` trades open or pending. No stop wider than 8%. A 14-day cooldown after any exit. Entries are cancelled if the setup drops off the list.
+- Everything it does is saved in `docs/bot.json` and `docs/trades.csv`, and summarised in the daily email.
+
+### Set-up
+1. In Trading 212, switch to the **Practice** account. Go to **Settings → API (Beta) → Generate API key** and allow account data, portfolio, orders (read and execute) and metadata. Leave IP restriction off (GitHub's servers change IP). Copy the **key** and the **secret**.
+2. In this repo, go to **Settings → Secrets and variables → Actions**. Add the secrets `T212_API_KEY` and `T212_API_SECRET`.
+3. Optional: under **Variables**, set `RISK_GBP` (default 10) and `MAX_OPEN` (default 5).
+
+### Going live (only when you decide to)
+The bot uses the **demo** account unless the repository *variable* `T212_ENV` is exactly `live`, and live also needs keys generated from your real-money Invest account. Switching starts a fresh trade book. Note that this repo is public, so `docs/bot.json` and `docs/trades.csv` show your trades. Consider that before going live.
+
+*Educational tool. Not financial advice. Capital at risk. The Trading 212 API is in beta and can change.*
