@@ -1,0 +1,11 @@
+{
+ "trades": {},
+ "cooldown": {},
+ "skips": {},
+ "errors": [
+  {
+   "date": "2026-12-20",
+   "error": "GET /equity/positions -> HTTP 401: \n"
+  }
+ ]
+}
