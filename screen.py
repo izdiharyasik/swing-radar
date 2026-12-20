@@ -372,7 +372,7 @@ thead th{{font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:#5
 <div class="box"><table>
 <thead><tr><th>Ticker</th><th>Why not</th><th>Close</th><th>Pivot</th><th>Pullbacks</th></tr></thead>
 <tbody>{miss_body}</tbody></table></div>
-<p class="note"><b>Scorecard:</b> {sc} · <a href="history.csv">full history (CSV)</a> · <a href="latest.json">latest.json</a></p>
+<p class="note"><b>Scorecard:</b> {sc} · <a href="log.html">trade log &amp; account chart</a> · <a href="history.csv">full history (CSV)</a> · <a href="latest.json">latest.json</a></p>
 <p class="note">Rules: all 7 Stage-2 trend checks, beats SPY over 6 months, a valid VCP from the repo's own detector (2+ contractions, first at least 8% deep, each about 25% tighter), close within −5% to +3% of the pivot, stop ≤8% wide. Trigger = VCP pivot + 0.1%; stop = low of the final contraction − 1%; target = 2× risk. Pullbacks column: first → final. Vol dry-up: last 10 days vs 50-day average volume. Method from tradermonty/claude-trading-skills (vcp-screener, breakout-trade-planner, MIT). Prices from Yahoo Finance via yfinance. Educational screen output, not financial advice or trade calls.</p>
 </main></body></html>
 """

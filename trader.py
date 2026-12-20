@@ -246,6 +246,12 @@ def run(api, latest: dict, bot: dict, fx: float, env: str, today: str) -> list[d
     # 2. new entries
     active = len(trades)
     summary = api.summary() or {}
+    inv = summary.get("investments") or {}
+    bot["account"] = {"total": summary.get("totalValue"), "cash": (summary.get("cash") or {}).get("availableToTrade"),
+                      "reserved": (summary.get("cash") or {}).get("reservedForOrders"),
+                      "invested": inv.get("currentValue"), "cost": inv.get("totalCost"),
+                      "realized": inv.get("realizedProfitLoss"), "unrealized": inv.get("unrealizedProfitLoss"),
+                      "currency": summary.get("currency")}
     cash = float((summary.get("cash") or {}).get("availableToTrade") or 0)
     tmap = None
     for sym, r in rows.items():
@@ -291,6 +297,125 @@ def run(api, latest: dict, bot: dict, fx: float, env: str, today: str) -> list[d
     return log
 
 
+# ---------------------------------------------------------------- recap: equity curve, journal, page
+EQUITY_FILE = DOCS / "equity.csv"
+JOURNAL_FILE = DOCS / "journal.csv"
+LOG_PAGE = DOCS / "log.html"
+EQUITY_FIELDS = ["date", "env", "total_gbp", "cash_gbp", "invested_gbp", "realized_gbp", "unrealized_gbp", "open_trades"]
+JOURNAL_FIELDS = ["ticker", "env", "status", "opened", "entry", "qty", "stop", "target", "closed", "exit", "pnl_gbp", "r_multiple"]
+
+
+def read_csv(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    with path.open(newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def write_csv(path: Path, fields: list[str], rows: list[dict]) -> None:
+    with path.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+
+
+def snapshot_equity(bot: dict, env: str, today: str) -> None:
+    """One row per day (the latest run of the day wins): the real account numbers."""
+    a = bot.get("account") or {}
+    if a.get("total") is None:
+        return
+    rows = [r for r in read_csv(EQUITY_FILE) if not (r["date"] == today and r["env"] == env)]
+    rnd = lambda x: "" if x is None else round(float(x), 2)  # noqa: E731
+    rows.append({"date": today, "env": env, "total_gbp": rnd(a.get("total")), "cash_gbp": rnd(a.get("cash")),
+                 "invested_gbp": rnd(a.get("invested")), "realized_gbp": rnd(a.get("realized")),
+                 "unrealized_gbp": rnd(a.get("unrealized")), "open_trades": len(bot.get("trades", {}))})
+    rows.sort(key=lambda r: r["date"])
+    write_csv(EQUITY_FILE, EQUITY_FIELDS, rows)
+
+
+def build_journal(bot: dict) -> list[dict]:
+    """One row per trade, rebuilt from trades.csv (closed) plus bot.json (open / pending)."""
+    journal, open_ = [], {}
+    for e in read_csv(TRADES_FILE):
+        key = (e["env"], e["ticker"])
+        if e["event"] == "entry placed":
+            open_[key] = {"ticker": e["ticker"], "env": e["env"], "status": "pending", "opened": e["date"],
+                          "entry": "", "qty": e["qty"], "stop": e["stop"], "target": e["target"]}
+        elif e["event"] == "entry filled" and key in open_:
+            open_[key].update(status="open", opened=e["date"], entry=e["price"], qty=e["qty"])
+        elif e["event"] in ("entry gone", "entry cancelled") and key in open_:
+            open_.pop(key)
+        elif e["event"] in ("closed", "target sell") and key in open_:
+            t = open_.pop(key)
+            entry, exit_ = float(t["entry"] or 0), float(e["price"] or 0)
+            risk = entry - float(t["stop"] or 0)
+            t.update(status="won" if e["event"] == "target sell" else ("won" if exit_ > entry else "lost"),
+                     closed=e["date"], exit=e["price"], pnl_gbp=e["pnl_gbp"],
+                     r_multiple=round((exit_ - entry) / risk, 2) if risk > 0 and entry else "")
+            journal.append(t)
+    journal += list(open_.values())
+    write_csv(JOURNAL_FILE, JOURNAL_FIELDS, journal)
+    return journal
+
+
+def render_log_page(bot: dict, env: str, journal: list[dict]) -> None:
+    eq = [r for r in read_csv(EQUITY_FILE) if r["env"] == env]
+    closed = [j for j in journal if j["status"] in ("won", "lost")]
+    wins = sum(j["status"] == "won" for j in closed)
+    pnl = sum(float(j["pnl_gbp"] or 0) for j in closed)
+    rs = [float(j["r_multiple"]) for j in closed if j.get("r_multiple") not in ("", None)]
+    a = bot.get("account") or {}
+    first = float(eq[0]["total_gbp"]) if eq else None
+    now = float(eq[-1]["total_gbp"]) if eq else None
+    chg = f"{(now - first):+.2f}" if first is not None else "–"
+    stats = [("Account value", f"£{now:,.2f}" if now is not None else "–"), ("Since start", f"£{chg}"),
+             ("Closed trades", str(len(closed))), ("Win rate", f"{wins / len(closed):.0%}" if closed else "–"),
+             ("Realised P&L", f"£{pnl:+.2f}"), ("Average R", f"{sum(rs) / len(rs):+.2f}R" if rs else "–")]
+    tiles = "".join(f"<div class='tile'><span>{k}</span><b>{v}</b></div>" for k, v in stats)
+    colour = {"won": "#0F766E", "lost": "#7C2D12", "open": "#B45309", "pending": "#5A5F66"}
+    rows = "".join(
+        f"<tr><th scope='row'>{j['ticker']}</th><td><span class='chip' style='color:{colour.get(j['status'], '#333')}'>{j['status']}</span></td>"
+        f"<td>{j['opened']}</td><td>{j.get('entry') or '–'}</td><td>{j['qty']}</td><td>{j['stop']}</td><td>{j['target']}</td>"
+        f"<td>{j.get('closed') or '–'}</td><td>{j.get('exit') or '–'}</td><td>{j.get('pnl_gbp') or '–'}</td><td>{j.get('r_multiple') or '–'}</td></tr>"
+        for j in reversed(journal)) or "<tr><td colspan='11'>No trades yet.</td></tr>"
+    labels = json.dumps([r["date"] for r in eq])
+    values = json.dumps([float(r["total_gbp"]) for r in eq])
+    env_label = "LIVE · real money" if env == "live" else "DEMO · practice money"
+    LOG_PAGE.write_text(f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swing Radar · Trade log</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+body{{margin:0;background:#F6F5F0;color:#15171A;font:14px/1.5 Inter,system-ui,sans-serif}}
+main{{max-width:980px;margin:0 auto;padding:24px 16px}}
+h1{{font:700 24px system-ui,sans-serif;margin:0}} h2{{font:700 16px system-ui,sans-serif;margin:22px 0 8px}}
+.sub{{color:#5A5F66;font-size:12.5px;margin:2px 0 16px}} .env{{font:700 11px monospace;letter-spacing:.6px;color:{'#B45309' if env == 'live' else '#0F766E'}}}
+.tiles{{display:flex;flex-wrap:wrap;gap:10px}} .tile{{flex:1 1 140px;background:#fff;border:1px solid #E3E1D9;border-radius:12px;padding:10px 12px}}
+.tile span{{display:block;font-size:11.5px;color:#5A5F66}} .tile b{{font:700 20px ui-monospace,Menlo,monospace}}
+.box{{background:#fff;border:1px solid #E3E1D9;border-radius:14px;padding:14px;overflow-x:auto}}
+table{{border-collapse:collapse;width:100%;min-width:760px;font:13px ui-monospace,Menlo,monospace}}
+th,td{{padding:7px 9px;border-bottom:1px solid #ECEAE3;text-align:right}} th[scope=row],td:nth-child(2){{text-align:left}}
+thead th{{font:700 10.5px system-ui;text-transform:uppercase;letter-spacing:.6px;color:#5A5F66;border-bottom:1.5px solid #15171A}}
+.chip{{font:700 10.5px system-ui;text-transform:uppercase}} a{{color:#0F766E}} .note{{color:#5A5F66;font-size:12px}}
+</style></head><body><main>
+<h1>Trade log</h1>
+<p class="sub"><span class="env">{env_label}</span> · updated {bot.get('last_run', '')} · <a href="index.html">daily screen</a> · <a href="journal.csv">journal.csv</a> · <a href="equity.csv">equity.csv</a></p>
+<div class="tiles">{tiles}</div>
+<h2>Account value</h2>
+<div class="box"><canvas id="eq" height="110" role="img" aria-label="Line chart of the account value over time"></canvas></div>
+<h2>Every trade</h2>
+<div class="box"><table><thead><tr><th>Ticker</th><th>Status</th><th>Opened</th><th>Entry $</th><th>Qty</th><th>Stop $</th><th>Target $</th><th>Closed</th><th>Exit $</th><th>P&amp;L £</th><th>R</th></tr></thead>
+<tbody>{rows}</tbody></table></div>
+<p class="note">Account value and P&amp;L come from Trading 212 (in {a.get('currency') or 'GBP'}, after FX). Prices in the table are in USD. Educational project, not financial advice. Capital at risk.</p>
+</main>
+<script>
+new Chart(document.getElementById('eq'), {{type: 'line',
+  data: {{labels: {labels}, datasets: [{{data: {values}, borderColor: '#0F766E', backgroundColor: 'rgba(15,118,110,.08)', fill: true, tension: .25, pointRadius: 3}}]}},
+  options: {{plugins: {{legend: {{display: false}}}}, scales: {{y: {{ticks: {{callback: v => '£' + v}}}}}}}}}});
+</script></body></html>
+""")
+
+
 def main() -> int:
     key, secret = os.environ.get("T212_API_KEY", ""), os.environ.get("T212_API_SECRET", "")
     if not key or not secret:
@@ -319,6 +444,8 @@ def main() -> int:
     bot["last_log"] = log
     BOT_FILE.write_text(json.dumps(bot, indent=1))
     log_trade(log)
+    snapshot_equity(bot, env, today)
+    render_log_page(bot, env, build_journal(bot))
     print(f"Trader: {len(bot.get('trades', {}))} trades open or pending, {len(log)} actions")
     return 0
 
