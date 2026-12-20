@@ -1,5 +1,22 @@
 {
  "last_day": "2026-12-18",
- "rules_version": 2,
- "setups": {}
+ "rules_version": 3,
+ "setups": {
+  "GEO": {
+   "first_seen": "2026-12-18",
+   "misses": 0,
+   "state": "watching",
+   "stop": 32.28,
+   "target": 40.54,
+   "trigger": 35.03
+  },
+  "SOLV": {
+   "first_seen": "2026-12-18",
+   "misses": 0,
+   "state": "watching",
+   "stop": 82.62,
+   "target": 99.18,
+   "trigger": 88.14
+  }
+ }
 }
