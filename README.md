@@ -76,3 +76,7 @@ Without the secrets the robot still runs. It just skips the email.
 The bot uses the **demo** account unless the repository *variable* `T212_ENV` is exactly `live`, and live also needs keys generated from your real-money Invest account. Switching starts a fresh trade book. Note that this repo is public, so `docs/bot.json` and `docs/trades.csv` show your trades. Consider that before going live.
 
 *Educational tool. Not financial advice. Capital at risk. The Trading 212 API is in beta and can change.*
+
+## Interactive Brokers bot (optional, paper by default)
+
+`trader_ibkr.py` runs the same plan on Interactive Brokers through the Web API, headless, with no gateway. Entries go in as **brackets**, so the stop is attached at IBKR from the moment of entry. It's the long-term home for this bot, because IBKR accepts Indonesian residents. Set-up is in [IBKR-SETUP.md](IBKR-SETUP.md). **Actions → IBKR connection test** checks the login without placing any orders.

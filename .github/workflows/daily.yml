@@ -64,6 +64,27 @@ jobs:
         if: ${{ !inputs.test_email }}
         run: python trader.py
 
+      - name: IBKR bot (paper unless IBKR_ENV=live)
+        if: ${{ !inputs.test_email }}
+        continue-on-error: true   # an IBKR problem must not stop the Trading 212 bot, email or save
+        env:
+          IBIND_USE_OAUTH: "True"
+          IBIND_OAUTH1A_CONSUMER_KEY: ${{ secrets.IBKR_CONSUMER_KEY }}
+          IBIND_OAUTH1A_ACCESS_TOKEN: ${{ secrets.IBKR_ACCESS_TOKEN }}
+          IBIND_OAUTH1A_ACCESS_TOKEN_SECRET: ${{ secrets.IBKR_ACCESS_TOKEN_SECRET }}
+          IBIND_OAUTH1A_DH_PRIME: ${{ secrets.IBKR_DH_PRIME }}
+          IBKR_SIGNATURE_KEY: ${{ secrets.IBKR_SIGNATURE_KEY }}
+          IBKR_ENCRYPTION_KEY: ${{ secrets.IBKR_ENCRYPTION_KEY }}
+          IBKR_ENV: ${{ vars.IBKR_ENV }}
+        run: |
+          if [ -n "$IBKR_SIGNATURE_KEY" ]; then
+            printf '%s\n' "$IBKR_SIGNATURE_KEY" > "$RUNNER_TEMP/sig.pem"
+            printf '%s\n' "$IBKR_ENCRYPTION_KEY" > "$RUNNER_TEMP/enc.pem"
+            export IBIND_OAUTH1A_SIGNATURE_KEY_FP="$RUNNER_TEMP/sig.pem"
+            export IBIND_OAUTH1A_ENCRYPTION_KEY_FP="$RUNNER_TEMP/enc.pem"
+          fi
+          python trader_ibkr.py
+
       - name: Email
         if: ${{ always() && !inputs.test_email && env.DAYTIME != 'true' }}
         run: python screen.py --email
