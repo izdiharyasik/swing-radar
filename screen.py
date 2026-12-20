@@ -499,7 +499,7 @@ def main() -> int:
         # --test-email: re-send the latest results whatever their age
         d = json.loads(LATEST_FILE.read_text())
         age_h = (datetime.now(timezone.utc) - datetime.fromisoformat(d["generated"])).total_seconds() / 3600
-        if "--email" in sys.argv and age_h > 3:
+        if "--email" in sys.argv and age_h > 1:
             print("Email: no new screen today (holiday or rerun), skipping.")
             return 0
         send_email(d["date"], d["rows"], d.get("near_misses", []), d.get("events", []), d["counts"], d["scorecard"])

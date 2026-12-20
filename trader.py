@@ -59,6 +59,7 @@ class T212:
         host = "live" if env == "live" else "demo"
         self.base = f"https://{host}.trading212.com/api/v0"
         self.auth = "Basic " + base64.b64encode(f"{key}:{secret}".encode()).decode()
+        self._legacy = key  # older Trading 212 keys use the raw key as the header
         self._last: dict[str, float] = {}
 
     def _call(self, method: str, path: str, body: dict | None = None, gap: float = 2.2):
@@ -78,6 +79,15 @@ class T212:
                     return json.loads(raw) if raw else None
             except urllib.error.HTTPError as e:
                 self._last[key] = time.time()
+                if e.code == 401 and method == "GET" and self._legacy and self.auth != self._legacy:
+                    print("Trader: key+secret login refused, trying the older key-only login")
+                    self.auth = self._legacy
+                    req.add_header("Authorization", self.auth)  # replaces the header
+                    continue
+                if e.code == 401:
+                    raise RuntimeError(f"{method} {path} -> HTTP 401: login refused. Check the key is from the "
+                                       f"{'PRACTICE' if 'demo' in self.base else 'REAL-MONEY'} account and that "
+                                       "T212_API_KEY / T212_API_SECRET are not swapped.") from None
                 if e.code == 429 and method == "GET" and attempt < 2:  # only GETs are safe to retry
                     time.sleep(6)
                     continue
