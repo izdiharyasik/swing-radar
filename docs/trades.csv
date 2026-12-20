@@ -1,0 +1,2 @@
+date,env,ticker,event,qty,price,trigger,stop,target,pnl_gbp,note
+2026-12-20,live,SOLV,entry placed,1.15,88.14,88.14,82.62,99.18,,"buy stop-limit, ~£82"
