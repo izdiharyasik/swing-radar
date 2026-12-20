@@ -416,6 +416,58 @@ new Chart(document.getElementById('eq'), {{type: 'line',
 """)
 
 
+def monthly_recap(env: str, today: str, bot: dict) -> None:
+    """On the first evening run of a new month, email last month's recap (needs the Gmail secrets)."""
+    month = today[:7]
+    last = bot.get("recap_month")
+    if last is None:                       # first ever run: start counting from this month
+        bot["recap_month"] = month
+        return
+    if last == month or os.environ.get("DAYTIME", "").lower() == "true":
+        return
+    user, pwd = os.environ.get("GMAIL_USER", ""), os.environ.get("GMAIL_APP_PASSWORD", "")
+    prev = last
+    journal = [j for j in read_csv(JOURNAL_FILE) if j["env"] == env]
+    closed = [j for j in journal if (j.get("closed") or "")[:7] == prev]
+    opened = [j for j in journal if (j.get("opened") or "")[:7] == prev]
+    wins = [j for j in closed if j["status"] == "won"]
+    pnl = sum(float(j["pnl_gbp"] or 0) for j in closed)
+    rs = [float(j["r_multiple"]) for j in closed if j.get("r_multiple")]
+    eq = [r for r in read_csv(EQUITY_FILE) if r["env"] == env]
+    in_month = [r for r in eq if r["date"][:7] == prev]
+    before = [r for r in eq if r["date"][:7] < prev]
+    start = float((before[-1] if before else (in_month[0] if in_month else {"total_gbp": 0}))["total_gbp"] or 0)
+    end = float(in_month[-1]["total_gbp"]) if in_month else start
+    best = max(closed, key=lambda j: float(j["pnl_gbp"] or 0), default=None)
+    worst = min(closed, key=lambda j: float(j["pnl_gbp"] or 0), default=None)
+    mname = datetime.fromisoformat(prev + "-01").strftime("%B %Y")
+    lines = [f"{mname}: {len(closed)} trade{'s' if len(closed) != 1 else ''} closed, {len(wins)} won, "
+             f"realised £{pnl:+.2f}, account £{start:.2f} -> £{end:.2f} ({end - start:+.2f})"]
+    lines += [f"Entries taken: {len(opened)}",
+              f"Average R: {sum(rs) / len(rs):+.2f}" if rs else "Average R: -",
+              f"Best: {best['ticker']} £{float(best['pnl_gbp']):+.2f}" if best else "Best: -",
+              f"Worst: {worst['ticker']} £{float(worst['pnl_gbp']):+.2f}" if worst else "Worst: -",
+              f"Still open: {', '.join(bot.get('trades', {})) or 'none'}", "",
+              "Trade log & chart: https://izdiharyasik.github.io/swing-radar/log.html",
+              f"Mode: {'LIVE (real money)' if env == 'live' else 'DEMO'}. Educational project, not financial advice."]
+    print("Monthly recap:\n  " + "\n  ".join(lines))
+    if user and pwd:
+        import smtplib
+        from email.message import EmailMessage
+        msg = EmailMessage()
+        msg["Subject"] = f"Swing Radar · {mname} recap · £{pnl:+.2f}, {len(wins)}/{len(closed)} wins"
+        msg["From"], msg["To"] = f"Swing Radar <{user}>", os.environ.get("EMAIL_TO") or user
+        msg.set_content("\n".join(lines))
+        try:
+            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
+                smtp.login(user, pwd)
+                smtp.send_message(msg)
+        except Exception as e:
+            print(f"Monthly recap email failed ({e})")
+            return  # try again next run
+    bot["recap_month"] = month
+
+
 def main() -> int:
     key, secret = os.environ.get("T212_API_KEY", ""), os.environ.get("T212_API_SECRET", "")
     if not key or not secret:
@@ -446,6 +498,8 @@ def main() -> int:
     log_trade(log)
     snapshot_equity(bot, env, today)
     render_log_page(bot, env, build_journal(bot))
+    monthly_recap(env, today, bot)
+    BOT_FILE.write_text(json.dumps(bot, indent=1))
     print(f"Trader: {len(bot.get('trades', {}))} trades open or pending, {len(log)} actions")
     return 0
 
