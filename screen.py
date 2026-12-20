@@ -6,9 +6,8 @@ Method: a free port of the rules in tradermonty/claude-trading-skills
 (vcp-screener + breakout-trade-planner, MIT licence):
   1. Universe: US stocks over $2bn market cap, over 1M shares/day, over $20
      (Yahoo screener), plus anything in watchlist.txt.
-  2. Pre-screen (same as the Finviz screen used by hand): within 5% of the
-     52-week high, above the 20-day average, 50-day above 200-day, average
-     daily range over the last week under 3%.
+  2. (Info only) "tight" flag: within 5% of the 52-week high, above the 20-day
+     average, calm last week. Not required; the VCP rules decide.
   3. Setup rules: all 7 Stage-2 trend checks, beats SPY over 6 months, and a
      valid VCP from the repo's own detector (vendor/vcp_pattern_calculator.py:
      2+ contractions, first one at least 8% deep, each about 25% tighter).
@@ -52,10 +51,10 @@ WATCHLIST_FILE = ROOT / "watchlist.txt"
 MIN_MCAP = 2e9
 MIN_AVG_VOL = 1e6
 MIN_PRICE = 20
-NEAR_HIGH = 0.95          # close within 5% of the 52-week high
+NEAR_HIGH = 0.95          # "tight" info flag: within 5% of the 52-week high
 MAX_WEEK_RANGE = 0.03     # average daily range over 5 days
 VCP_LOOKBACK = 120        # sessions given to the VCP detector
-RULES_VERSION = 2         # bump when the rules change: tracking restarts, old history is archived
+RULES_VERSION = 3         # bump when the rules change: tracking restarts, old history is archived
 DIST_MIN, DIST_MAX = -0.05, 0.03
 MAX_RISK = 0.08
 PIVOT_BUFFER = 0.001
@@ -188,8 +187,16 @@ def analyse(t: str, df: pd.DataFrame, spy_ret_6m: float) -> dict | None:
     risk = (risk_from - stop) / risk_from
     target = risk_from + TARGET_R * (risk_from - stop)
 
-    qualifies = (pre and trend == 7 and rs > 0 and base["ok"]
-                 and DIST_MIN <= dist <= DIST_MAX and 0 < risk <= MAX_RISK)
+    leader = trend == 7 and rs > 0
+    qualifies = leader and base["ok"] and DIST_MIN <= dist <= DIST_MAX and 0 < risk <= MAX_RISK
+    why = []
+    if leader and base["ok"] and not qualifies:
+        if dist < DIST_MIN:
+            why.append(f"{-dist * 100:.0f}% below pivot")
+        if dist > DIST_MAX:
+            why.append(f"{dist * 100:.0f}% above pivot (extended)")
+        if risk > MAX_RISK:
+            why.append(f"stop {risk * 100:.0f}% away")
     return {
         "ticker": t, "close": round(last, 2), "high": round(h[-1], 2), "low": round(l[-1], 2),
         "trend": trend, "rs_6m": round(rs * 100, 1), "pivot": round(pivot, 2),
@@ -198,7 +205,8 @@ def analyse(t: str, df: pd.DataFrame, spy_ret_6m: float) -> dict | None:
         "depth": round(base["final"] * 100, 1), "vol_dryup": round(v[-10:].mean() / vol50, 2),
         "vol_today": round(v[-1] / vol50, 2), "breakout": bool(breakout),
         "trigger": round(trigger, 2), "stop": round(stop, 2), "risk": round(risk * 100, 1),
-        "target": round(target, 2), "pre": bool(pre), "qualifies": bool(qualifies),
+        "target": round(target, 2), "tight": bool(pre), "leader": bool(leader),
+        "valid_vcp": base["ok"], "qualifies": bool(qualifies), "why": "; ".join(why),
     }
 
 
@@ -312,7 +320,14 @@ def scorecard() -> dict:
             "win_rate": round(wins / len(closed) * 100), "avg_r": round(float(r.mean()), 2)}
 
 
-def render_html(day: str, rows: list[dict], counts: dict, score: dict) -> str:
+def near_misses(results: dict[str, dict], listed: set[str]) -> list[dict]:
+    """Leaders with a valid VCP that fail only on distance or stop width."""
+    out = [a for t, a in results.items() if a["why"] and t not in listed]
+    out.sort(key=lambda a: abs(a["dist"]))
+    return out[:10]
+
+
+def render_html(day: str, rows: list[dict], counts: dict, score: dict, misses: list[dict]) -> str:
     chip = {"Broke out": "#15171A;color:#F6F5F0", "At pivot": "#0F766E;color:#fff",
             "Near pivot": "#E6F2F0;color:#0F5F58", "In play": "#E6F2F0;color:#0F5F58",
             "Triggered, faded": "#FDE8D7;color:#7C2D12"}
@@ -322,6 +337,10 @@ def render_html(day: str, rows: list[dict], counts: dict, score: dict) -> str:
         f"<td>{r['close']:.2f}</td><td class='trig'>{r['trigger']:.2f}</td><td class='stop'>{r['stop']:.2f}</td>"
         f"<td>{r['risk']:.1f}%</td><td>{r['target']:.2f}</td><td>{r['base_weeks']:.0f} wk</td><td>{r['contractions']}× · {r['t1']:.0f}% → {r['depth']:.0f}%</td><td>{r['vol_dryup']:.2f}×</td></tr>"
         for r in rows) or "<tr><td colspan='10'>No setups pass the rules today.</td></tr>"
+    miss_body = "".join(
+        f"<tr><th scope='row'>{m['ticker']}</th><td>{m['why']}</td><td>{m['close']:.2f}</td>"
+        f"<td>{m['pivot']:.2f}</td><td>{m['contractions']}× · {m['t1']:.0f}% → {m['depth']:.0f}%</td></tr>"
+        for m in misses) or "<tr><td colspan='5'>None today.</td></tr>"
     sc = (f"{score['closed']} closed · {score['win_rate']}% hit target · average {score['avg_r']}R"
           if score.get("closed") else "No closed trades yet. The scorecard fills in as setups hit target or stop.")
     return f"""<!doctype html>
@@ -342,10 +361,14 @@ thead th{{font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:#5
 .note{{color:#5A5F66;font-size:12px;margin:12px 0 0}}
 </style></head><body><main>
 <h1>Daily swing screen</h1>
-<p class="sub">US close {day} · {counts['universe']} stocks checked · {counts['pre']} passed the pre-screen · {counts['qualified']} met every rule · updated automatically</p>
+<p class="sub">US close {day} · {counts['universe']} stocks checked · {counts['leaders']} in a Stage-2 uptrend and beating SPY · {counts['vcp']} of those with a valid VCP · {counts['qualified']} met every rule · updated automatically</p>
 <div class="box"><table>
 <thead><tr><th>Ticker</th><th>Status</th><th>Close</th><th>Trigger</th><th>Stop</th><th>Risk</th><th>Target (2R)</th><th>Base</th><th>Pullbacks</th><th>Vol dry-up</th></tr></thead>
 <tbody>{body}</tbody></table></div>
+<h2 style="font:700 16px 'Space Grotesk',system-ui,sans-serif;margin:20px 0 8px">Close, but not yet</h2>
+<div class="box"><table>
+<thead><tr><th>Ticker</th><th>Why not</th><th>Close</th><th>Pivot</th><th>Pullbacks</th></tr></thead>
+<tbody>{miss_body}</tbody></table></div>
 <p class="note"><b>Scorecard:</b> {sc} · <a href="history.csv">full history (CSV)</a> · <a href="latest.json">latest.json</a></p>
 <p class="note">Rules: all 7 Stage-2 trend checks, beats SPY over 6 months, a valid VCP from the repo's own detector (2+ contractions, first at least 8% deep, each about 25% tighter), close within −5% to +3% of the pivot, stop ≤8% wide. Trigger = VCP pivot + 0.1%; stop = low of the final contraction − 1%; target = 2× risk. Pullbacks column: first → final. Vol dry-up: last 10 days vs 50-day average volume. Method from tradermonty/claude-trading-skills (vcp-screener, breakout-trade-planner, MIT). Prices from Yahoo Finance via yfinance. Educational screen output, not financial advice or trade calls.</p>
 </main></body></html>
@@ -401,15 +424,17 @@ def main() -> int:
     state["last_day"] = day
     append_history(events)
     score = scorecard()
+    misses = near_misses(results, {r["ticker"] for r in rows})
     counts = {"universe": len(prices),
-              "pre": sum(1 for a in results.values() if a["pre"]),
+              "leaders": sum(1 for a in results.values() if a["leader"]),
+              "vcp": sum(1 for a in results.values() if a["leader"] and a["valid_vcp"]),
               "qualified": sum(1 for a in results.values() if a["qualifies"])}
 
     STATE_FILE.write_text(json.dumps(state, indent=1, sort_keys=True, default=to_json))
     LATEST_FILE.write_text(json.dumps({"date": day, "generated": datetime.now(timezone.utc).isoformat(timespec="minutes"),
-                                       "counts": counts, "scorecard": score, "rows": rows, "events": events},
+                                       "counts": counts, "scorecard": score, "rows": rows, "near_misses": misses, "events": events},
                                       indent=1, default=to_json))
-    INDEX_FILE.write_text(render_html(day, rows, counts, score))
+    INDEX_FILE.write_text(render_html(day, rows, counts, score, misses))
     print(f"{day}: {counts['qualified']} setups qualify, {len(rows)} listed, {len(events)} events")
     for e in events:
         print(f"  {e['event']:>9} {e['ticker']} @ {e['price']}")

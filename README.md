@@ -30,13 +30,14 @@ That's it. From then on it runs by itself every weekday. On market holidays it s
 These are ported from tradermonty/claude-trading-skills (vcp-screener + breakout-trade-planner, MIT licence):
 
 1. Universe: US stocks over $2bn market cap, over 1M shares a day and over $20, plus `watchlist.txt`.
-2. Pre-screen: within 5% of the 52-week high, above the 20-day average, 50-day above 200-day, and calm trading (average daily range under 3% over the last week).
-3. Setup: all 7 Stage-2 trend checks pass, the stock beats SPY over 6 months, and the repo's own VCP detector (copied into `vendor/`) finds a valid pattern: 2 or more contractions, the first at least 8% deep, each roughly 25% tighter than the one before. The close must be within −5% to +3% of the pivot, and the stop no wider than 8%.
-4. Levels: trigger = VCP pivot + 0.1%, stop = low of the final contraction − 1%, target = 2× the risk.
+2. Setup: all 7 Stage-2 trend checks pass, the stock beats SPY over 6 months, and the repo's own VCP detector (copied into `vendor/`) finds a valid pattern: 2 or more contractions, the first at least 8% deep, each roughly 25% tighter than the one before. The close must be within −5% to +3% of the pivot, and the stop no wider than 8%.
+3. Levels: trigger = VCP pivot + 0.1%, stop = low of the final contraction − 1%, target = 2× the risk.
 
 If you change the rules, raise `RULES_VERSION` in `screen.py`. Tracking then restarts cleanly, and the old history is kept as `docs/history-rules-vN.csv`.
 
 You can change any of these numbers at the top of `screen.py`.
+
+Under the main table, **Close, but not yet** lists leaders with a valid VCP that miss only on distance to the pivot or stop width, so even a day with zero setups shows what's forming.
 
 The page's scorecard fills in as setups hit their target or stop. After a few months, `history.csv` will show whether the rules actually work.
 
