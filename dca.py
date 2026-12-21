@@ -7,7 +7,8 @@ Once a month (first weekday on or after DCA_DAY) it:
      underweight, so it rarely needs to sell)
   3. if any holding is more than DRIFT (5 percentage points) away from target after
      that, it sells the overweight one back to target and buys the underweight one
-  4. sends a Telegram summary and logs everything to docs/dca_log.csv
+  4. sends a Telegram summary (your record of it: the repo is public, so no amounts
+     or holdings are committed; only the month it last ran)
 
 Targets live in dca.json. Default 60/40: VWRP (Vanguard FTSE All-World, GBP line)
 and AGBP (iShares Global Aggregate Bond, GBP-hedged). Both are GBP lines, so no FX fee.
@@ -17,7 +18,6 @@ sends you the plan it *would* trade. DCA_ENV=live uses the real account, else th
 """
 from __future__ import annotations
 
-import csv
 import json
 import math
 import os
@@ -31,8 +31,6 @@ from trader import T212
 ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / "dca.json"
 STATE = ROOT / "docs" / "dca_state.json"
-LOG = ROOT / "docs" / "dca_log.csv"
-LOG_FIELDS = ["date", "mode", "action", "symbol", "qty", "price_gbp", "value_gbp", "note"]
 MIN_ORDER_GBP = 1.0
 
 
@@ -84,15 +82,6 @@ def live_price_gbp(symbol: str) -> float:
     return to_gbp(px, t.fast_info.get("currency") or "GBP")
 
 
-def log_rows(rows):
-    new = not LOG.exists()
-    with LOG.open("a", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=LOG_FIELDS)
-        if new:
-            w.writeheader()
-        w.writerows(rows)
-
-
 def main() -> int:
     key, secret = os.environ.get("T212_DCA_API_KEY", ""), os.environ.get("T212_DCA_API_SECRET", "")
     if not key or not secret:
@@ -119,7 +108,8 @@ def main() -> int:
         inst = find_instruments(api, list(targets))
         summary = api.summary() or {}
         cash = float((summary.get("cash") or {}).get("availableToTrade") or 0)
-        held = {p["ticker"]: p for p in (api.positions() or [])}
+        held = {p["instrument"]["ticker"] if "instrument" in p else p.get("ticker"): p
+                for p in (api.positions() or [])}
         values, prices = {}, {}
         for s, i in inst.items():
             p = held.get(i["ticker"])
@@ -161,7 +151,6 @@ def main() -> int:
         lines.append("Plan only: no orders sent. Set DCA_MODE=trade to go live.")
     notify.send(title, lines)
     print("\n".join(lines))
-    log_rows(rows)
     if not any(r["note"] for r in rows):  # plan mode too: one plan message a month
         state["done_month"] = now.strftime("%Y-%m")
     state["last_run"] = today

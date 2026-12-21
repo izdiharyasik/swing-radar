@@ -87,7 +87,7 @@ Add repository secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (the same one
 
 ## DCA bot (monthly buy + 60/40 rebalance)
 
-`dca.py` invests a fixed monthly amount into the targets in `dca.json` (default 60% VWRP / 40% AGBP, both GBP lines so no FX fee). New money goes to whatever is underweight; it only sells if a holding drifts more than 5 points from target. Telegram summary every month.
+`dca.py` invests a fixed monthly amount into the targets in `dca.json` (default 60% VWRP / 40% AGBP, both GBP lines so no FX fee). New money goes to whatever is underweight; it only sells if a holding drifts more than 5 points from target. Telegram summary every month. Nothing about your ISA (amounts, holdings) is committed to this public repo; Telegram is the record.
 
 Best in a **separate Trading 212 Stocks ISA** with its own API key, so it never touches the swing bot's cash.
 
