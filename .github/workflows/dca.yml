@@ -39,11 +39,34 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: python dca.py
+      - name: IBKR paper DCA (shadow of the real one)
+        if: ${{ !cancelled() }}
+        continue-on-error: true   # an IBKR problem must not block saving the real DCA's state
+        env:
+          IBIND_USE_OAUTH: "True"
+          IBIND_OAUTH1A_CONSUMER_KEY: ${{ secrets.IBKR_CONSUMER_KEY }}
+          IBIND_OAUTH1A_ACCESS_TOKEN: ${{ secrets.IBKR_ACCESS_TOKEN }}
+          IBIND_OAUTH1A_ACCESS_TOKEN_SECRET: ${{ secrets.IBKR_ACCESS_TOKEN_SECRET }}
+          IBIND_OAUTH1A_DH_PRIME: ${{ secrets.IBKR_DH_PRIME }}
+          IBKR_SIGNATURE_KEY: ${{ secrets.IBKR_SIGNATURE_KEY }}
+          IBKR_ENCRYPTION_KEY: ${{ secrets.IBKR_ENCRYPTION_KEY }}
+          IBKR_ENV: ${{ vars.IBKR_ENV }}
+          DCA_IBKR_GBP: ${{ vars.DCA_IBKR_GBP }}
+        run: |
+          if [ -n "$IBKR_SIGNATURE_KEY" ]; then
+            printf '%s\n' "$IBKR_SIGNATURE_KEY" > "$RUNNER_TEMP/sig.pem"
+            printf '%s\n' "$IBKR_ENCRYPTION_KEY" > "$RUNNER_TEMP/enc.pem"
+            export IBIND_OAUTH1A_SIGNATURE_KEY_FP="$RUNNER_TEMP/sig.pem"
+            export IBIND_OAUTH1A_ENCRYPTION_KEY_FP="$RUNNER_TEMP/enc.pem"
+          fi
+          python dca_ibkr.py
       - name: Save state
+        if: ${{ !cancelled() }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/dca_state.json   # month done only: no amounts or holdings (public repo)
+          git add docs/dca_ibkr_state.json 2>/dev/null || true   # paper numbers only
           git commit -m "DCA run $(date -u +%F)" || exit 0
           git pull --rebase -q || true
           git push
