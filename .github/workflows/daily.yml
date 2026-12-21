@@ -13,6 +13,10 @@ on:
         description: "Only re-send the latest results by email (no new screen)"
         type: boolean
         default: false
+      daytime:
+        description: "Daytime check only (trader, no screen or email). Used by the backup timer."
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -42,7 +46,7 @@ jobs:
       RISK_GBP: ${{ vars.RISK_GBP }}
       IBKR_RISK_GBP: ${{ vars.IBKR_RISK_GBP }}
       MAX_OPEN: ${{ vars.MAX_OPEN }}
-      DAYTIME: ${{ github.event.schedule == '45 15 * * 1-5' || github.event.schedule == '15 19 * * 1-5' }}
+      DAYTIME: ${{ github.event.schedule == '45 15 * * 1-5' || github.event.schedule == '15 19 * * 1-5' || inputs.daytime == true }}
     steps:
       - uses: actions/checkout@v4
 
