@@ -144,7 +144,8 @@ def main() -> int:
         lines.append(f"{'🟢 Buy' if qty > 0 else '🔴 Sell'} {s} £{abs(gbp):.2f} ({abs(qty)} sh){' ⚠️ ' + note if note else ''}")
 
     total = sum(values.values()) + cash
-    after = {s: values[s] + orders.get(s, 0) for s in targets}
+    sent = {r["symbol"]: r["value_gbp"] for r in rows if not r["note"]}  # refused orders don't count
+    after = {s: values[s] + sent.get(s, 0) for s in targets}
     invested = sum(after.values()) or 1
     lines += ["", f"Account ≈ £{total:.2f} · invested £{invested:.2f} · cash left £{total - invested:.2f}"] + [
         f"{s}: {after[s] / invested:.0%} of invested (target {targets[s]:.0%})" for s in targets]
