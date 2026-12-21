@@ -152,6 +152,27 @@ class IBKR:
                                            self._answers(), self.account_id))
         return ids[0] if ids else None
 
+    def conid_on(self, symbol: str, exchanges=("LSEETF", "LSE")) -> int | None:
+        """Conid of a non-US listing (e.g. a London UCITS ETF). IBind filters to US contracts
+        by default, so this asks for the raw list and picks the first matching exchange."""
+        key = f"{symbol}@{'/'.join(exchanges)}"
+        if key not in self._conids:
+            res = self.c.security_stocks_by_symbol(symbol, default_filtering=False).data or {}
+            found = [(c.get("exchange"), c.get("conid")) for inst in res.get(symbol, []) for c in inst.get("contracts", [])]
+            for ex in exchanges:
+                hit = next((cid for e, cid in found if e == ex), None)
+                if hit:
+                    self._conids[key] = int(hit)
+                    break
+            else:
+                raise RuntimeError(f"{symbol} not found on {exchanges} at IBKR (found {found[:6]})")
+        return self._conids[key]
+
+    def market_buy(self, conid, qty, coid) -> str | None:
+        ids = self._ids(self.c.place_order(self._order(conid, "BUY", qty, "MKT", coid, tif="DAY"),
+                                           self._answers(), self.account_id))
+        return ids[0] if ids else None
+
     def market_sell(self, conid, qty, coid) -> str | None:
         ids = self._ids(self.c.place_order(self._order(conid, "SELL", qty, "MKT", coid, tif="DAY"),
                                            self._answers(), self.account_id))
