@@ -93,5 +93,5 @@ Best in a **separate Trading 212 Stocks ISA** with its own API key, so it never 
 
 1. In the ISA: Settings → API → generate a key (allow account, portfolio, orders and metadata). Set up a monthly standing order from your bank into the ISA, a day or two before `DCA_DAY`.
 2. Repo secrets: `T212_DCA_API_KEY`, `T212_DCA_API_SECRET`.
-3. Repo variables: `DCA_ENV` = `live`, `DCA_GBP` = your monthly amount, `DCA_DAY` = day of month (default 1). Leave `DCA_MODE` unset at first: it only sends you the plan.
+3. Repo variables: `DCA_ENV` = `live`, `DCA_GBP` = your monthly amount, `DCA_DAY` = day of month (default 1). Optional `DCA_RESERVE_GBP`: cash the bot must never invest (e.g. an emergency fund kept in the same ISA). Leave `DCA_MODE` unset at first: it only sends you the plan.
 4. Actions → DCA bot → Run workflow (tick "force") to see the plan on Telegram. Happy? Set `DCA_MODE` = `trade`.

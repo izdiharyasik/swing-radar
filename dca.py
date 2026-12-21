@@ -91,6 +91,7 @@ def main() -> int:
     targets = {k.upper(): float(v) for k, v in cfg["targets"].items()}
     assert abs(sum(targets.values()) - 1) < 1e-6, "dca.json targets must add up to 1"
     amount = float(os.environ.get("DCA_GBP") or cfg.get("monthly_gbp", 0))
+    reserve = float(os.environ.get("DCA_RESERVE_GBP") or cfg.get("reserve_gbp", 0))  # cash the bot never spends
     day = int(os.environ.get("DCA_DAY") or cfg.get("day", 1))
     drift = float(cfg.get("drift", 0.05))
     env = "live" if os.environ.get("DCA_ENV", "").lower() == "live" else "demo"
@@ -118,8 +119,9 @@ def main() -> int:
             else:
                 prices[s] = live_price_gbp(s)
             values[s] = float(p["quantity"]) * prices[s] if p else 0.0
-        if cash + 0.01 < amount:
-            notify.send(title, [f"⏳ Waiting for your deposit: £{cash:.2f} free, need £{amount:.2f}. I'll retry next weekday."])
+        if cash - reserve + 0.01 < amount:
+            notify.send(title, [f"⏳ Waiting for your deposit: £{cash:.2f} cash, £{reserve:.2f} kept as reserve, "
+                                f"need £{amount:.2f} on top. I'll retry next weekday."])
             print(f"DCA: only £{cash:.2f} free, need £{amount:.2f}")
             return 0
         orders = plan_orders(values, targets, amount, drift)
@@ -144,9 +146,11 @@ def main() -> int:
         lines.append(f"{'🟢 Buy' if qty > 0 else '🔴 Sell'} {s} £{abs(gbp):.2f} ({abs(qty)} sh){' ⚠️ ' + note if note else ''}")
 
     total = sum(values.values()) + cash
-    after = {s: values[s] + orders.get(s, 0) for s in targets}
-    lines += ["", f"Portfolio ≈ £{total:.2f}"] + [
-        f"{s}: {after[s] / total:.0%} (target {targets[s]:.0%})" for s in targets]
+    sent = {r["symbol"]: r["value_gbp"] for r in rows if not r["note"]}  # refused orders don't count
+    after = {s: values[s] + sent.get(s, 0) for s in targets}
+    invested = sum(after.values()) or 1
+    lines += ["", f"Account ≈ £{total:.2f} · invested £{invested:.2f} · cash left £{total - invested:.2f}"] + [
+        f"{s}: {after[s] / invested:.0%} of invested (target {targets[s]:.0%})" for s in targets]
     if mode == "plan":
         lines.append("Plan only: no orders sent. Set DCA_MODE=trade to go live.")
     notify.send(title, lines)
