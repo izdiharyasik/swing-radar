@@ -6,8 +6,9 @@ real orders on Trading 212, using the same plan the page shows:
   entry   buy stop-limit at the trigger (pivot + 0.1%), limit = trigger + 3%
           so it never chases a big gap up
   stop    once filled, a sell stop at the screen's stop level (good till cancelled)
-  target  when a daily close is at or above the 2R target, the stop is cancelled
-          and the position is sold at the next open (market order)
+  target  when a check sees the price at or above the 2R target (the live price in the
+          daytime runs, the close in the evening run), the stop is cancelled and the
+          position is sold with a market order (at the next open if the market is shut)
   size    quantity = RISK_GBP / (trigger - stop), converted to GBP, so a stop-out
           loses about RISK_GBP before costs and gaps
   limits  at most MAX_OPEN trades open or pending; only fresh setups
@@ -232,7 +233,7 @@ def run(api, latest: dict, bot: dict, fx: float, env: str, today: str) -> list[d
                 o = api.market(tk, -held)
                 pnl = round((price - t["entry_price"]) * held * fx, 2)
                 t.update(state="exiting", exit_order=o.get("id") if o else None, exit_day=today)
-                note(sym, "target sell", t, held, price, pnl, "market sell at next open")
+                note(sym, "target sell", t, held, price, pnl, "market sell")
             elif not t.get("stop_order"):
                 o = api.stop(tk, -avail, round(t["stop"], 2))
                 t["stop_order"] = o.get("id") if o else None

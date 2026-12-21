@@ -6,8 +6,9 @@ instead of waiting for the next run.
 
   entry   buy stop-limit at the trigger, limit = trigger + 3% (never chases a gap)
   stop    child sell stop at the screen's stop, active as soon as the entry fills
-  target  when a daily close is at or above the 2R target, the stop is cancelled
-          and the position is sold at the next open (market order)
+  target  when a check sees the price at or above the 2R target (the live price in the
+          daytime runs, the close in the evening run), the stop is cancelled and the
+          position is sold with a market order (at the next open if the market is shut)
   size    whole shares = RISK_GBP / (trigger - stop), converted to GBP
   limits  at most MAX_OPEN trades; only fresh setups ("At pivot" / "Near pivot");
           14-day cooldown after any exit
@@ -191,8 +192,7 @@ def log_trade(rows: list[dict]) -> None:
 
 
 # ── daily logic ──────────────────────────────────────────────────────────────
-def run(api, latest: dict, bot: dict, fx: float, env: str, today: str, save=lambda: None,
-        after_close: bool = True) -> list[dict]:
+def run(api, latest: dict, bot: dict, fx: float, env: str, today: str, save=lambda: None) -> list[dict]:
     log: list[dict] = []
     trades = bot.setdefault("trades", {})
     cooldown = bot.setdefault("cooldown", {})
@@ -237,9 +237,8 @@ def run(api, latest: dict, bot: dict, fx: float, env: str, today: str, save=lamb
                 cooldown[sym] = today
                 del trades[sym]
                 continue
-            # Targets are judged on the daily close from the screen, never on an intraday touch.
-            # Only if the ticker dropped out of the screen do we use IBKR's price, and only after the close.
-            price = closes.get(sym) or ((pos or {}).get("price") if after_close else 0) or 0
+            # Same rule as the Trading 212 bot: a touch of the target at any check takes the 2R.
+            price = (pos or {}).get("price") or closes.get(sym) or 0
             if price >= t["target"]:
                 if t.get("stop_order") in orders:
                     api.cancel(t["stop_order"])
@@ -247,7 +246,7 @@ def run(api, latest: dict, bot: dict, fx: float, env: str, today: str, save=lamb
                 oid = api.market_sell(t["conid"], held, f"SR-{sym}-{today}-TP")
                 pnl = round((price - t["entry_price"]) * held * fx, 2)
                 t.update(state="exiting", exit_order=oid, exit_day=today)
-                note(sym, "target sell", t, held, price, pnl, "market sell at next open")
+                note(sym, "target sell", t, held, price, pnl, "market sell")
             elif t.get("stop_order") not in orders:
                 oid = api.stop(t["conid"], held, t["stop"], f"SR-{sym}-{today}-SL")
                 t["stop_order"] = oid
@@ -351,9 +350,7 @@ def main(argv=None) -> int:
     print(f"IBKR trader ({env.upper()}): risk £{RISK_GBP:.0f}/trade, max {MAX_OPEN} open")
     save = lambda: BOT_FILE.write_text(json.dumps(bot, indent=1))  # noqa: E731
     try:
-        hour = datetime.now(timezone.utc).hour
-        after_close = hour >= 21 or hour < 13  # US cash session is roughly 13:30-21:00 UTC
-        log = run(api, latest, bot, gbp_per_usd(), env, today, save, after_close)
+        log = run(api, latest, bot, gbp_per_usd(), env, today, save)
     except Exception as e:
         print(f"IBKR trader FAILED ({e}). No further orders sent this run.")
         bot.setdefault("errors", []).append({"date": today, "error": str(e)[:300]})
