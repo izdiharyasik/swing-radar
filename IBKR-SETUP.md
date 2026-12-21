@@ -54,7 +54,7 @@ Go to **Actions → IBKR connection test → Run workflow**. It logs in, reads t
 
 ## Settings
 
-Shared with the Trading 212 bot: `RISK_GBP` (default £10 per trade) and `MAX_OPEN` (default 5). Shares are whole, so a £10 risk on a $40 stop gives 0 shares and the bot skips it. On the paper account, raise `RISK_GBP` to around 50 to get a realistic number of trades.
+`MAX_OPEN` (default 5) is shared with the Trading 212 bot. Risk has its own variable, `IBKR_RISK_GBP`, so a bigger paper size never touches your real-money bot (if unset, it uses `RISK_GBP`, default £10). Shares are whole, so a £10 risk on a $40 stop gives 0 shares and the bot skips it. On the paper account, set `IBKR_RISK_GBP` to around 50 to get a realistic number of trades. **Don't raise `RISK_GBP` for this**: that's the Trading 212 bot's real money.
 
 The bot's book is saved in `docs/bot_ibkr.json` and every action in `docs/trades_ibkr.csv`. The repo is public, so those files are public too. Bear that in mind before going live.
 

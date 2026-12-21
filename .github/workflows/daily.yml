@@ -37,6 +37,7 @@ jobs:
       T212_API_SECRET: ${{ secrets.T212_API_SECRET }}
       T212_ENV: ${{ vars.T212_ENV }}
       RISK_GBP: ${{ vars.RISK_GBP }}
+      IBKR_RISK_GBP: ${{ vars.IBKR_RISK_GBP }}
       MAX_OPEN: ${{ vars.MAX_OPEN }}
       DAYTIME: ${{ github.event.schedule == '45 15 * * 1-5' || github.event.schedule == '15 19 * * 1-5' }}
     steps:

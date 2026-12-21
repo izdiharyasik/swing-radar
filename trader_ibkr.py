@@ -44,7 +44,8 @@ LATEST_FILE = DOCS / "latest.json"
 BOT_FILE = DOCS / "bot_ibkr.json"
 TRADES_FILE = DOCS / "trades_ibkr.csv"
 
-RISK_GBP = float(os.environ.get("RISK_GBP") or 10)
+# Own budget so a bigger paper size never changes the real-money Trading 212 bot
+RISK_GBP = float(os.environ.get("IBKR_RISK_GBP") or os.environ.get("RISK_GBP") or 10)
 MAX_OPEN = int(os.environ.get("MAX_OPEN") or 5)
 CHASE_LIMIT = 0.03
 MAX_RISK_PCT = 0.08
