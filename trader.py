@@ -37,6 +37,8 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+import notify
+
 ROOT = Path(__file__).resolve().parent
 DOCS = ROOT / "docs"
 LATEST_FILE = DOCS / "latest.json"
@@ -489,6 +491,7 @@ def main() -> int:
         log = run(api, latest, bot, fx, env, today)
     except Exception as e:
         print(f"Trader: FAILED ({e}). No further orders sent this run.")
+        notify.send(f"Swing Radar · Trading 212 ({env}) FAILED", [str(e)[:300]])
         bot["env"] = env
         bot.setdefault("errors", []).append({"date": today, "error": str(e)[:300]})
         bot["errors"] = bot["errors"][-10:]
@@ -497,6 +500,7 @@ def main() -> int:
     bot["last_log"] = log
     BOT_FILE.write_text(json.dumps(bot, indent=1))
     log_trade(log)
+    notify.send(f"Swing Radar · Trading 212 ({env})", notify.lines(log))
     snapshot_equity(bot, env, today)
     render_log_page(bot, env, build_journal(bot))
     monthly_recap(env, today, bot)

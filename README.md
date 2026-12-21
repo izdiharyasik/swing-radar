@@ -80,3 +80,7 @@ The bot uses the **demo** account unless the repository *variable* `T212_ENV` is
 ## Interactive Brokers bot (optional, paper by default)
 
 `trader_ibkr.py` runs the same plan on Interactive Brokers through the Web API, headless, with no gateway. Entries go in as **brackets**, so the stop is attached at IBKR from the moment of entry. It's the long-term home for this bot, because IBKR accepts Indonesian residents. Set-up is in [IBKR-SETUP.md](IBKR-SETUP.md). **Actions → IBKR connection test** checks the login without placing any orders.
+
+### Phone alerts (optional)
+
+Add repository secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (the same ones as idx-sentiment). Both bots then ping you when they place, fill, stop out, sell at target or fail. Skips stay quiet.

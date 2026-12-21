@@ -39,6 +39,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import notify
+
 ROOT = Path(__file__).resolve().parent
 DOCS = ROOT / "docs"
 LATEST_FILE = DOCS / "latest.json"
@@ -353,6 +355,7 @@ def main(argv=None) -> int:
         log = run(api, latest, bot, gbp_per_usd(), env, today, save)
     except Exception as e:
         print(f"IBKR trader FAILED ({e}). No further orders sent this run.")
+        notify.send(f"Swing Radar · IBKR ({env}) FAILED", [str(e)[:300]])
         bot.setdefault("errors", []).append({"date": today, "error": str(e)[:300]})
         bot["errors"] = bot["errors"][-10:]
         save()
@@ -360,6 +363,7 @@ def main(argv=None) -> int:
     bot["last_log"] = log
     save()
     log_trade(log)
+    notify.send(f"Swing Radar · IBKR ({env})", notify.lines(log))
     print(f"IBKR trader: {len(bot.get('trades', {}))} trades open or pending, {len(log)} actions")
     return 0
 

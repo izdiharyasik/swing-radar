@@ -31,6 +31,9 @@ jobs:
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
       EMAIL_TO: ${{ secrets.EMAIL_TO }}
       EMAIL_ONLY_ON_EVENTS: ${{ vars.EMAIL_ONLY_ON_EVENTS }}
+      # Optional Telegram pings when a bot places, fills, stops or sells
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       # Optional Trading 212 bot: secrets T212_API_KEY / T212_API_SECRET.
       # It uses the DEMO account unless the repository VARIABLE T212_ENV is exactly "live".
       T212_API_KEY: ${{ secrets.T212_API_KEY }}

@@ -1,3 +1,4 @@
 yfinance>=0.2.60
 pandas>=2.2
+requests>=2.31
 ibind[oauth]>=0.2.3
