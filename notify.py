@@ -44,3 +44,11 @@ def send(title: str, body: list[str]) -> None:
                             "text": f"<b>{title}</b>\n" + "\n".join(body)[:3900]})
     except Exception as e:  # noqa: BLE001
         print(f"Telegram ping failed: {e}")
+
+
+if __name__ == "__main__":
+    if not os.environ.get("TELEGRAM_BOT_TOKEN") or not os.environ.get("TELEGRAM_CHAT_ID"):
+        raise SystemExit("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID secrets are not set")
+    sample = [{"ticker": "TEST", "event": "entry filled", "qty": 1, "price": 100.0, "pnl_gbp": "", "note": "dummy ping"}]
+    send("Swing Radar · test ping 👋", notify_lines := lines(sample))
+    print("Sent:", notify_lines)
