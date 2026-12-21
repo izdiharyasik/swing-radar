@@ -89,8 +89,12 @@ def test_lifecycle_fill_target_exit():
     api._orders.pop(t["entry_order"])
     log = T.run(api, L, bot, FX, "paper", "2026-12-22")
     assert bot["trades"]["AAA"]["state"] == "open" and log[0]["event"] == "entry filled"
-    # close above target -> cancel stop, market sell
+    # intraday touch above target, daily close still below -> no sell
     api._pos[101]["price"] = 111.0
+    T.run(api, L, bot, FX, "paper", "2026-12-23", after_close=False)
+    assert bot["trades"]["AAA"]["state"] == "open" and not any(c[0] == "market_sell" for c in api.calls)
+    # daily close above target -> cancel stop, market sell
+    L = latest(("AAA", "At pivot", 100.0, 95.0, 110.0, 111.0))
     T.run(api, L, bot, FX, "paper", "2026-12-23")
     assert ("cancel", t["stop_order"]) in api.calls and api.calls[-1][0] == "market_sell"
     assert bot["trades"]["AAA"]["state"] == "exiting"

@@ -138,7 +138,8 @@ class IBKR:
     def bracket(self, conid, qty, trigger, limit, stop, coid) -> tuple[str | None, str | None]:
         """Buy stop-limit with an attached sell stop. Returns (entry_id, stop_id)."""
         parent = self._order(conid, "BUY", qty, "STP LMT", coid, price=limit, aux=trigger)
-        child = self._order(conid, "SELL", qty, "STP", coid + "-SL", price=stop, parent=coid)
+        # IBKR links a bracket child through parentId only; the child gets no cOID of its own
+        child = self._order(conid, "SELL", qty, "STP", None, price=stop, parent=coid)
         ids = self._ids(self.c.place_order([parent, child], self._answers(), self.account_id))
         return (ids[0] if ids else None), (ids[1] if len(ids) > 1 else None)
 
@@ -189,7 +190,8 @@ def log_trade(rows: list[dict]) -> None:
 
 
 # ── daily logic ──────────────────────────────────────────────────────────────
-def run(api, latest: dict, bot: dict, fx: float, env: str, today: str, save=lambda: None) -> list[dict]:
+def run(api, latest: dict, bot: dict, fx: float, env: str, today: str, save=lambda: None,
+        after_close: bool = True) -> list[dict]:
     log: list[dict] = []
     trades = bot.setdefault("trades", {})
     cooldown = bot.setdefault("cooldown", {})
@@ -234,7 +236,9 @@ def run(api, latest: dict, bot: dict, fx: float, env: str, today: str, save=lamb
                 cooldown[sym] = today
                 del trades[sym]
                 continue
-            price = (pos or {}).get("price") or closes.get(sym) or 0
+            # Targets are judged on the daily close from the screen, never on an intraday touch.
+            # Only if the ticker dropped out of the screen do we use IBKR's price, and only after the close.
+            price = closes.get(sym) or ((pos or {}).get("price") if after_close else 0) or 0
             if price >= t["target"]:
                 if t.get("stop_order") in orders:
                     api.cancel(t["stop_order"])
@@ -346,7 +350,9 @@ def main(argv=None) -> int:
     print(f"IBKR trader ({env.upper()}): risk £{RISK_GBP:.0f}/trade, max {MAX_OPEN} open")
     save = lambda: BOT_FILE.write_text(json.dumps(bot, indent=1))  # noqa: E731
     try:
-        log = run(api, latest, bot, gbp_per_usd(), env, today, save)
+        hour = datetime.now(timezone.utc).hour
+        after_close = hour >= 21 or hour < 13  # US cash session is roughly 13:30-21:00 UTC
+        log = run(api, latest, bot, gbp_per_usd(), env, today, save, after_close)
     except Exception as e:
         print(f"IBKR trader FAILED ({e}). No further orders sent this run.")
         bot.setdefault("errors", []).append({"date": today, "error": str(e)[:300]})
