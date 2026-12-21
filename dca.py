@@ -75,6 +75,29 @@ def find_instruments(api, symbols: list[str]) -> dict[str, dict]:
     return found
 
 
+def floor_to(x: float, decimals: int) -> float:
+    f = 10 ** decimals
+    return math.floor(abs(x) * f + 1e-9) / f * (1 if x >= 0 else -1)
+
+
+def place(api, ticker: str, gbp: float, price: float) -> tuple[float, str]:
+    """Market order for ~gbp. Trading 212 allows different decimals per instrument,
+    so on a precision error retry with fewer decimals. Returns (qty, note)."""
+    qty, err = 0.0, ""
+    for d in (4, 3, 2, 1, 0):
+        qty = floor_to(gbp / price, d)
+        if qty == 0:
+            return 0.0, "amount too small for a whole share" if d == 0 else err
+        try:
+            api.market(ticker, qty)
+            return qty, ""
+        except Exception as e:  # noqa: BLE001
+            err = f"refused: {str(e)[:120]}"
+            if "precision" not in str(e):
+                return qty, err
+    return qty, err
+
+
 def live_price_gbp(symbol: str) -> float:
     import yfinance as yf
     t = yf.Ticker(f"{symbol}.L")
@@ -99,7 +122,8 @@ def main() -> int:
     now = datetime.now(timezone.utc)
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
     force = os.environ.get("DCA_FORCE") == "true"
-    if not (due(state, now, day) or force):
+    retry = state.get("retry") if mode == "trade" else None
+    if not (due(state, now, day) or force or (retry and now.weekday() < 5)):
         print(f"DCA: not due (done {state.get('done_month')}, day {day}).")
         return 0
 
@@ -119,12 +143,15 @@ def main() -> int:
             else:
                 prices[s] = live_price_gbp(s)
             values[s] = float(p["quantity"]) * prices[s] if p else 0.0
-        if cash - reserve + 0.01 < amount:
+        if retry and not (due(state, now, day) or force):
+            orders = {k: float(v) for k, v in retry.items() if k in targets}  # finish last run's refused orders
+        elif cash - reserve + 0.01 < amount:
             notify.send(title, [f"⏳ Waiting for your deposit: £{cash:.2f} cash, £{reserve:.2f} kept as reserve, "
                                 f"need £{amount:.2f} on top. I'll retry next weekday."])
             print(f"DCA: only £{cash:.2f} free, need £{amount:.2f}")
             return 0
-        orders = plan_orders(values, targets, amount, drift)
+        else:
+            orders = plan_orders(values, targets, amount, drift)
     except Exception as e:  # noqa: BLE001
         notify.send(f"{title} FAILED", [str(e)[:300]])
         raise
@@ -132,15 +159,12 @@ def main() -> int:
     today = now.strftime("%Y-%m-%d")
     rows, lines = [], []
     for s, gbp in sorted(orders.items(), key=lambda kv: kv[1]):  # sells first
-        qty = math.floor(abs(gbp) / prices[s] * 1e4) / 1e4 * (1 if gbp > 0 else -1)
-        if qty == 0:
-            continue
-        note = ""
         if mode == "trade":
-            try:
-                api.market(inst[s]["ticker"], qty)
-            except Exception as e:  # noqa: BLE001
-                note = f"refused: {str(e)[:120]}"
+            qty, note = place(api, inst[s]["ticker"], gbp, prices[s])
+        else:
+            qty, note = floor_to(gbp / prices[s], 4), ""
+        if qty == 0 and not note:
+            continue
         rows.append({"date": today, "mode": mode, "action": "buy" if qty > 0 else "sell", "symbol": s,
                      "qty": qty, "price_gbp": round(prices[s], 4), "value_gbp": gbp, "note": note})
         lines.append(f"{'🟢 Buy' if qty > 0 else '🔴 Sell'} {s} £{abs(gbp):.2f} ({abs(qty)} sh){' ⚠️ ' + note if note else ''}")
@@ -155,8 +179,10 @@ def main() -> int:
         lines.append("Plan only: no orders sent. Set DCA_MODE=trade to go live.")
     notify.send(title, lines)
     print("\n".join(lines))
-    if not any(r["note"] for r in rows):  # plan mode too: one plan message a month
+    refused = {r["symbol"]: r["value_gbp"] for r in rows if r["note"]}
+    if not refused or len(refused) < len(rows):  # something went through (or plan mode): month done
         state["done_month"] = now.strftime("%Y-%m")
+        state["retry"] = refused if mode == "trade" else {}  # only the refused part is retried next weekday
     state["last_run"] = today
     STATE.write_text(json.dumps(state, indent=1))
     return 0
