@@ -28,6 +28,7 @@ jobs:
       DCA_MODE: ${{ vars.DCA_MODE }}     # "trade" to send orders, else plan only
       DCA_GBP: ${{ vars.DCA_GBP }}
       DCA_DAY: ${{ vars.DCA_DAY }}
+      DCA_RESERVE_GBP: ${{ vars.DCA_RESERVE_GBP }}   # cash in the ISA the bot must never invest
       DCA_FORCE: ${{ inputs.force }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
