@@ -1,6 +1,6 @@
 {
-  "targets": {"VWRP": 0.6, "AGBP": 0.4},
-  "monthly_gbp": 100,
+  "targets": {"VWRP": 1.0},
+  "monthly_gbp": 350,
   "day": 1,
   "drift": 0.05
 }

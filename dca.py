@@ -10,8 +10,8 @@ Once a month (first weekday on or after DCA_DAY) it:
   4. sends a Telegram summary (your record of it: the repo is public, so no amounts
      or holdings are committed; only the month it last ran)
 
-Targets live in dca.json. Default 60/40: VWRP (Vanguard FTSE All-World, GBP line)
-and AGBP (iShares Global Aggregate Bond, GBP-hedged). Both are GBP lines, so no FX fee.
+Targets live in dca.json (now 100% VWRP, Vanguard FTSE All-World, GBP line;
+60/40 with AGBP also works). GBP lines, so no FX fee.
 
 Safety: it only places orders when DCA_MODE=trade. Otherwise it reads the account and
 sends you the plan it *would* trade. DCA_ENV=live uses the real account, else the demo.
