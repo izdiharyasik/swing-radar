@@ -28,3 +28,27 @@ def test_due_once_a_month_on_weekdays():
     assert not dca.due({"done_month": "2027-02"}, mon, 1)
     assert not dca.due({}, datetime(2027, 5, 1), 1)  # Saturday
     assert dca.due({}, datetime(2027, 5, 3), 1)      # next Monday catches up
+
+
+class FakeAPI:
+    def __init__(self, ok_decimals):
+        self.ok, self.calls = ok_decimals, []
+
+    def market(self, ticker, qty):
+        self.calls.append(qty)
+        if round(qty, self.ok) != qty:
+            raise RuntimeError('POST /equity/orders/market -> HTTP 400: {"type":"/api-errors/quantity-precision-mismatch"}')
+
+
+def test_place_retries_with_fewer_decimals():
+    api = FakeAPI(ok_decimals=2)
+    qty, note = dca.place(api, "AGBPl_EQ", 140.0, 4.5746)
+    assert note == "" and qty == 30.6 and api.calls == [30.6037, 30.603, 30.6]
+
+
+def test_place_gives_up_on_other_errors():
+    class Bad:
+        def market(self, t, q):
+            raise RuntimeError("HTTP 400: insufficient funds")
+    qty, note = dca.place(Bad(), "X", 50.0, 10.0)
+    assert note.startswith("refused") and "insufficient" in note
