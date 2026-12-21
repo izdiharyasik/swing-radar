@@ -1,0 +1,37 @@
+name: IBKR connection test
+
+# Manual only. Logs in with the IBKR OAuth secrets, reads the account, looks up
+# a contract and previews an order. It places NO orders.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Connection test (no orders)
+        env:
+          IBIND_USE_OAUTH: "True"
+          IBIND_OAUTH1A_CONSUMER_KEY: ${{ secrets.IBKR_CONSUMER_KEY }}
+          IBIND_OAUTH1A_ACCESS_TOKEN: ${{ secrets.IBKR_ACCESS_TOKEN }}
+          IBIND_OAUTH1A_ACCESS_TOKEN_SECRET: ${{ secrets.IBKR_ACCESS_TOKEN_SECRET }}
+          IBIND_OAUTH1A_DH_PRIME: ${{ secrets.IBKR_DH_PRIME }}
+          IBKR_SIGNATURE_KEY: ${{ secrets.IBKR_SIGNATURE_KEY }}
+          IBKR_ENCRYPTION_KEY: ${{ secrets.IBKR_ENCRYPTION_KEY }}
+        run: |
+          if [ -z "$IBKR_SIGNATURE_KEY" ]; then echo "IBKR secrets are not set yet. See IBKR-SETUP.md."; exit 1; fi
+          printf '%s\n' "$IBKR_SIGNATURE_KEY" > "$RUNNER_TEMP/sig.pem"
+          printf '%s\n' "$IBKR_ENCRYPTION_KEY" > "$RUNNER_TEMP/enc.pem"
+          export IBIND_OAUTH1A_SIGNATURE_KEY_FP="$RUNNER_TEMP/sig.pem"
+          export IBIND_OAUTH1A_ENCRYPTION_KEY_FP="$RUNNER_TEMP/enc.pem"
+          python trader_ibkr.py --check

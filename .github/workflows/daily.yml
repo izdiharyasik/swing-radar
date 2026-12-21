@@ -31,12 +31,16 @@ jobs:
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
       EMAIL_TO: ${{ secrets.EMAIL_TO }}
       EMAIL_ONLY_ON_EVENTS: ${{ vars.EMAIL_ONLY_ON_EVENTS }}
+      # Optional Telegram pings when a bot places, fills, stops or sells
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       # Optional Trading 212 bot: secrets T212_API_KEY / T212_API_SECRET.
       # It uses the DEMO account unless the repository VARIABLE T212_ENV is exactly "live".
       T212_API_KEY: ${{ secrets.T212_API_KEY }}
       T212_API_SECRET: ${{ secrets.T212_API_SECRET }}
       T212_ENV: ${{ vars.T212_ENV }}
       RISK_GBP: ${{ vars.RISK_GBP }}
+      IBKR_RISK_GBP: ${{ vars.IBKR_RISK_GBP }}
       MAX_OPEN: ${{ vars.MAX_OPEN }}
       DAYTIME: ${{ github.event.schedule == '45 15 * * 1-5' || github.event.schedule == '15 19 * * 1-5' }}
     steps:
@@ -63,6 +67,27 @@ jobs:
       - name: Trading 212 bot
         if: ${{ !inputs.test_email }}
         run: python trader.py
+
+      - name: IBKR bot (paper unless IBKR_ENV=live)
+        if: ${{ !inputs.test_email }}
+        continue-on-error: true   # an IBKR problem must not stop the Trading 212 bot, email or save
+        env:
+          IBIND_USE_OAUTH: "True"
+          IBIND_OAUTH1A_CONSUMER_KEY: ${{ secrets.IBKR_CONSUMER_KEY }}
+          IBIND_OAUTH1A_ACCESS_TOKEN: ${{ secrets.IBKR_ACCESS_TOKEN }}
+          IBIND_OAUTH1A_ACCESS_TOKEN_SECRET: ${{ secrets.IBKR_ACCESS_TOKEN_SECRET }}
+          IBIND_OAUTH1A_DH_PRIME: ${{ secrets.IBKR_DH_PRIME }}
+          IBKR_SIGNATURE_KEY: ${{ secrets.IBKR_SIGNATURE_KEY }}
+          IBKR_ENCRYPTION_KEY: ${{ secrets.IBKR_ENCRYPTION_KEY }}
+          IBKR_ENV: ${{ vars.IBKR_ENV }}
+        run: |
+          if [ -n "$IBKR_SIGNATURE_KEY" ]; then
+            printf '%s\n' "$IBKR_SIGNATURE_KEY" > "$RUNNER_TEMP/sig.pem"
+            printf '%s\n' "$IBKR_ENCRYPTION_KEY" > "$RUNNER_TEMP/enc.pem"
+            export IBIND_OAUTH1A_SIGNATURE_KEY_FP="$RUNNER_TEMP/sig.pem"
+            export IBIND_OAUTH1A_ENCRYPTION_KEY_FP="$RUNNER_TEMP/enc.pem"
+          fi
+          python trader_ibkr.py
 
       - name: Email
         if: ${{ always() && !inputs.test_email && env.DAYTIME != 'true' }}

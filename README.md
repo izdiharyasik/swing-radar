@@ -62,7 +62,7 @@ Without the secrets the robot still runs. It just skips the email.
 
 - **Entry:** a buy stop-limit at the trigger, with the limit 3% above it, so it never chases a big gap up. It only takes fresh setups ("At pivot" / "Near pivot"), never ones that already broke out.
 - **Stop:** once filled, a sell stop at the screen's stop level (good till cancelled). Extra runs at 15:45 and 19:15 UTC put stops on same-day fills quickly.
-- **Target:** when a daily close is at or above the 2R target, it cancels the stop and sells at the next open.
+- **Target:** when any run sees the price at or above the 2R target (live price in the daytime runs, the close in the evening run), it cancels the stop and sells at market. Trading 212's API can't hold a stop and a take-profit on the same shares, so the target is watched, not placed.
 - **Size:** quantity = `RISK_GBP` ÷ (trigger − stop), converted to GBP, so a stop-out costs about `RISK_GBP` before costs and gaps.
 - **Limits:** at most `MAX_OPEN` trades open or pending. No stop wider than 8%. A 14-day cooldown after any exit. Entries are cancelled if the setup drops off the list.
 - Everything it does is saved in `docs/bot.json` and `docs/trades.csv`, and summarised in the daily email.
@@ -76,3 +76,11 @@ Without the secrets the robot still runs. It just skips the email.
 The bot uses the **demo** account unless the repository *variable* `T212_ENV` is exactly `live`, and live also needs keys generated from your real-money Invest account. Switching starts a fresh trade book. Note that this repo is public, so `docs/bot.json` and `docs/trades.csv` show your trades. Consider that before going live.
 
 *Educational tool. Not financial advice. Capital at risk. The Trading 212 API is in beta and can change.*
+
+## Interactive Brokers bot (optional, paper by default)
+
+`trader_ibkr.py` runs the same plan on Interactive Brokers through the Web API, headless, with no gateway. Entries go in as **brackets**, so the stop is attached at IBKR from the moment of entry. It's the long-term home for this bot, because IBKR accepts Indonesian residents. Set-up is in [IBKR-SETUP.md](IBKR-SETUP.md). **Actions → IBKR connection test** checks the login without placing any orders.
+
+### Phone alerts (optional)
+
+Add repository secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (the same ones as idx-sentiment). Both bots then ping you when they place, fill, stop out, sell at target or fail. Skips stay quiet.
