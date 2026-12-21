@@ -145,8 +145,9 @@ def main() -> int:
 
     total = sum(values.values()) + cash
     after = {s: values[s] + orders.get(s, 0) for s in targets}
-    lines += ["", f"Portfolio ≈ £{total:.2f}"] + [
-        f"{s}: {after[s] / total:.0%} (target {targets[s]:.0%})" for s in targets]
+    invested = sum(after.values()) or 1
+    lines += ["", f"Account ≈ £{total:.2f} · invested £{invested:.2f} · cash left £{total - invested:.2f}"] + [
+        f"{s}: {after[s] / invested:.0%} of invested (target {targets[s]:.0%})" for s in targets]
     if mode == "plan":
         lines.append("Plan only: no orders sent. Set DCA_MODE=trade to go live.")
     notify.send(title, lines)
