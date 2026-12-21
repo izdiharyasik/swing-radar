@@ -3,7 +3,7 @@ name: Backtest
 on:
   push:
     branches: [backtest]
-    paths: [backtest.py, .github/workflows/backtest.yml]
+    paths: [backtest.py, backtest2.py, .github/workflows/backtest.yml]
   workflow_dispatch:  # Actions -> Backtest -> Run workflow
 
 permissions:
@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - run: python backtest.py
+      - run: python ${{ vars.BACKTEST_SCRIPT || 'backtest2.py' }}
       - name: Save results
         run: |
           git config user.name "github-actions[bot]"
