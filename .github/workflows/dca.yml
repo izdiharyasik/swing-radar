@@ -1,0 +1,48 @@
+name: DCA bot
+
+on:
+  schedule:
+    - cron: "5 9 * * 1-5"   # 09:05 UTC weekdays (London market open); acts once a month
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Run this month's DCA now, even if already done"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-screen      # shares the lock with the swing bot so commits don't collide
+  cancel-in-progress: false
+
+jobs:
+  dca:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      T212_DCA_API_KEY: ${{ secrets.T212_DCA_API_KEY }}
+      T212_DCA_API_SECRET: ${{ secrets.T212_DCA_API_SECRET }}
+      DCA_ENV: ${{ vars.DCA_ENV }}       # "live" for the real account, else demo
+      DCA_MODE: ${{ vars.DCA_MODE }}     # "trade" to send orders, else plan only
+      DCA_GBP: ${{ vars.DCA_GBP }}
+      DCA_DAY: ${{ vars.DCA_DAY }}
+      DCA_FORCE: ${{ inputs.force }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python dca.py
+      - name: Save state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/dca_state.json docs/dca_log.csv 2>/dev/null || true
+          git commit -m "DCA run $(date -u +%F)" || exit 0
+          git pull --rebase -q || true
+          git push

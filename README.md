@@ -84,3 +84,14 @@ The bot uses the **demo** account unless the repository *variable* `T212_ENV` is
 ### Phone alerts (optional)
 
 Add repository secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (the same ones as idx-sentiment). Both bots then ping you when they place, fill, stop out, sell at target or fail. Skips stay quiet.
+
+## DCA bot (monthly buy + 60/40 rebalance)
+
+`dca.py` invests a fixed monthly amount into the targets in `dca.json` (default 60% VWRP / 40% AGBP, both GBP lines so no FX fee). New money goes to whatever is underweight; it only sells if a holding drifts more than 5 points from target. Telegram summary every month.
+
+Best in a **separate Trading 212 Stocks ISA** with its own API key, so it never touches the swing bot's cash.
+
+1. In the ISA: Settings → API → generate a key (allow account, portfolio, orders and metadata). Set up a monthly standing order from your bank into the ISA, a day or two before `DCA_DAY`.
+2. Repo secrets: `T212_DCA_API_KEY`, `T212_DCA_API_SECRET`.
+3. Repo variables: `DCA_ENV` = `live`, `DCA_GBP` = your monthly amount, `DCA_DAY` = day of month (default 1). Leave `DCA_MODE` unset at first: it only sends you the plan.
+4. Actions → DCA bot → Run workflow (tick "force") to see the plan on Telegram. Happy? Set `DCA_MODE` = `trade`.
