@@ -1,5 +1,5 @@
 {
- "last_day": "2026-12-18",
+ "last_day": "2026-12-21",
  "rules_version": 3,
  "setups": {
   "GEO": {
@@ -11,9 +11,12 @@
    "trigger": 35.03
   },
   "SOLV": {
+   "entry": 88.14,
+   "entry_date": "2026-12-21",
    "first_seen": "2026-12-18",
    "misses": 0,
-   "state": "watching",
+   "note": "faded",
+   "state": "triggered",
    "stop": 82.62,
    "target": 99.18,
    "trigger": 88.14

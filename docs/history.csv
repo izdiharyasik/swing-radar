@@ -1,3 +1,4 @@
 date,ticker,event,price,trigger,stop,target,r_multiple,note
 2026-12-18,GEO,added,34.41,35.03,32.28,40.54,,
 2026-12-18,SOLV,added,88.56,88.14,82.62,99.18,,
+2026-12-21,SOLV,triggered,88.14,88.14,82.62,99.18,,
