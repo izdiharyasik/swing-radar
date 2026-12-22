@@ -1,3 +1,4 @@
 date,env,total_gbp,cash_gbp,invested_gbp,realized_gbp,unrealized_gbp,open_trades
 2026-12-20,live,100.03,100.03,0.0,0.0,0.0,2
 2026-12-21,live,97.74,13.49,84.25,0.0,-2.17,2
+2026-12-22,live,98.6,13.49,85.11,0.0,-1.31,2
