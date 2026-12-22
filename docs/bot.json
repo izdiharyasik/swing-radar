@@ -35,13 +35,13 @@
  "cash_gbp": 13.49,
  "last_log": [],
  "account": {
-  "total": 98.05,
+  "total": 97.4,
   "cash": 13.49,
   "reserved": 0,
-  "invested": 84.56,
+  "invested": 83.91,
   "cost": 86.42,
   "realized": 0,
-  "unrealized": -1.86,
+  "unrealized": -2.51,
   "currency": "GBP"
  },
  "recap_month": "2026-12"

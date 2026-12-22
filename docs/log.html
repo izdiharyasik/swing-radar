@@ -17,7 +17,7 @@ thead th{font:700 10.5px system-ui;text-transform:uppercase;letter-spacing:.6px;
 </style></head><body><main>
 <h1>Trade log</h1>
 <p class="sub"><span class="env">LIVE · real money</span> · updated 2026-12-22 · <a href="index.html">daily screen</a> · <a href="journal.csv">journal.csv</a> · <a href="equity.csv">equity.csv</a></p>
-<div class="tiles"><div class='tile'><span>Account value</span><b>£98.05</b></div><div class='tile'><span>Since start</span><b>£-1.98</b></div><div class='tile'><span>Closed trades</span><b>0</b></div><div class='tile'><span>Win rate</span><b>–</b></div><div class='tile'><span>Realised P&L</span><b>£+0.00</b></div><div class='tile'><span>Average R</span><b>–</b></div></div>
+<div class="tiles"><div class='tile'><span>Account value</span><b>£97.40</b></div><div class='tile'><span>Since start</span><b>£-2.63</b></div><div class='tile'><span>Closed trades</span><b>0</b></div><div class='tile'><span>Win rate</span><b>–</b></div><div class='tile'><span>Realised P&L</span><b>£+0.00</b></div><div class='tile'><span>Average R</span><b>–</b></div></div>
 <h2>Account value</h2>
 <div class="box"><canvas id="eq" height="110" role="img" aria-label="Line chart of the account value over time"></canvas></div>
 <h2>Every trade</h2>
@@ -27,6 +27,6 @@ thead th{font:700 10.5px system-ui;text-transform:uppercase;letter-spacing:.6px;
 </main>
 <script>
 new Chart(document.getElementById('eq'), {type: 'line',
-  data: {labels: ["2026-12-20", "2026-12-21", "2026-12-22"], datasets: [{data: [100.03, 97.74, 98.05], borderColor: '#0F766E', backgroundColor: 'rgba(15,118,110,.08)', fill: true, tension: .25, pointRadius: 3}]},
+  data: {labels: ["2026-12-20", "2026-12-21", "2026-12-22"], datasets: [{data: [100.03, 97.74, 97.4], borderColor: '#0F766E', backgroundColor: 'rgba(15,118,110,.08)', fill: true, tension: .25, pointRadius: 3}]},
   options: {plugins: {legend: {display: false}}, scales: {y: {ticks: {callback: v => '£' + v}}}}});
 </script></body></html>
