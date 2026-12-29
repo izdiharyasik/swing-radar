@@ -3,3 +3,5 @@ date,ticker,event,price,trigger,stop,target,r_multiple,note
 2026-12-18,SOLV,added,88.56,88.14,82.62,99.18,,
 2026-12-21,SOLV,triggered,88.14,88.14,82.62,99.18,,
 2026-12-28,CP,added,93.75,92.41,85.5,106.24,,
+2026-12-29,CP,triggered,92.41,92.41,85.5,106.24,,
+2026-12-29,BAX,added,25.89,26.81,24.92,30.58,,
