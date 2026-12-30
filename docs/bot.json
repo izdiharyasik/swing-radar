@@ -13,35 +13,61 @@
    "opened": "2026-12-21",
    "stop_order": 62265329637
   },
-  "GEO": {
-   "t212": "GEO_US_EQ",
-   "state": "open",
-   "entry_order": 62151530071,
-   "qty": 1.39,
-   "trigger": 35.03,
-   "stop": 32.28,
-   "target": 40.54,
-   "placed": "2026-12-20",
-   "entry_price": 35.05035971,
-   "opened": "2026-12-21",
-   "stop_order": 62265329639
+  "BAX": {
+   "t212": "BAX_US_EQ",
+   "state": "pending",
+   "entry_order": 62708637085,
+   "qty": 2.01,
+   "trigger": 26.81,
+   "stop": 24.92,
+   "target": 30.58,
+   "placed": "2026-12-30"
   }
  },
- "cooldown": {},
+ "cooldown": {
+  "GEO": "2026-12-30"
+ },
  "skips": {},
  "errors": [],
  "last_run": "2026-12-30",
  "env": "live",
- "cash_gbp": 13.5,
- "last_log": [],
+ "cash_gbp": 5.1,
+ "last_log": [
+  {
+   "date": "2026-12-30",
+   "env": "live",
+   "ticker": "GEO",
+   "event": "closed",
+   "qty": 1.39,
+   "price": 32.28,
+   "trigger": 35.03,
+   "stop": 32.28,
+   "target": 40.54,
+   "pnl_gbp": -3.03,
+   "note": "position gone: stop hit or sold manually"
+  },
+  {
+   "date": "2026-12-30",
+   "env": "live",
+   "ticker": "BAX",
+   "event": "entry placed",
+   "qty": 2.01,
+   "price": 26.81,
+   "trigger": 26.81,
+   "stop": 24.92,
+   "target": 30.58,
+   "pnl_gbp": "",
+   "note": "buy stop-limit, ~\u00a344"
+  }
+ ],
  "account": {
-  "total": 97.06,
-  "cash": 13.5,
+  "total": 96.72,
+  "cash": 48.8,
   "reserved": 0,
-  "invested": 83.56,
-  "cost": 86.42,
-  "realized": 0,
-  "unrealized": -2.86,
+  "invested": 47.92,
+  "cost": 48.32,
+  "realized": -2.75,
+  "unrealized": -0.4,
   "currency": "GBP"
  },
  "recap_month": "2026-12"

@@ -1,3 +1,4 @@
 ticker,env,status,opened,entry,qty,stop,target,closed,exit,pnl_gbp,r_multiple
+GEO,live,lost,2026-12-21,35.05035971,1.39,32.28,40.54,2026-12-30,32.28,-3.03,-1.0
 SOLV,live,open,2026-12-21,89.55072464,0.69,82.62,99.18,,,,
-GEO,live,open,2026-12-21,35.05035971,1.39,32.28,40.54,,,,
+BAX,live,pending,2026-12-30,,2.01,24.92,30.58,,,,
