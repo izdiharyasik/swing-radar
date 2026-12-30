@@ -31,43 +31,16 @@
  "errors": [],
  "last_run": "2026-12-30",
  "env": "live",
- "cash_gbp": 5.1,
- "last_log": [
-  {
-   "date": "2026-12-30",
-   "env": "live",
-   "ticker": "GEO",
-   "event": "closed",
-   "qty": 1.39,
-   "price": 32.28,
-   "trigger": 35.03,
-   "stop": 32.28,
-   "target": 40.54,
-   "pnl_gbp": -3.03,
-   "note": "position gone: stop hit or sold manually"
-  },
-  {
-   "date": "2026-12-30",
-   "env": "live",
-   "ticker": "BAX",
-   "event": "entry placed",
-   "qty": 2.01,
-   "price": 26.81,
-   "trigger": 26.81,
-   "stop": 24.92,
-   "target": 30.58,
-   "pnl_gbp": "",
-   "note": "buy stop-limit, ~\u00a344"
-  }
- ],
+ "cash_gbp": 6.41,
+ "last_log": [],
  "account": {
-  "total": 96.72,
-  "cash": 48.8,
-  "reserved": 0,
-  "invested": 47.92,
+  "total": 96.67,
+  "cash": 6.41,
+  "reserved": 42.39,
+  "invested": 47.88,
   "cost": 48.32,
   "realized": -2.75,
-  "unrealized": -0.4,
+  "unrealized": -0.44,
   "currency": "GBP"
  },
  "recap_month": "2026-12"

@@ -5,3 +5,4 @@ date,ticker,event,price,trigger,stop,target,r_multiple,note
 2026-12-28,CP,added,93.75,92.41,85.5,106.24,,
 2026-12-29,CP,triggered,92.41,92.41,85.5,106.24,,
 2026-12-29,BAX,added,25.89,26.81,24.92,30.58,,
+2026-12-30,GEO,dropped,32.4,35.03,32.28,40.54,,no longer qualifies

@@ -1,5 +1,5 @@
 {
- "last_day": "2026-12-29",
+ "last_day": "2026-12-30",
  "rules_version": 3,
  "setups": {
   "BAX": {
@@ -20,14 +20,6 @@
    "stop": 85.5,
    "target": 106.24,
    "trigger": 92.41
-  },
-  "GEO": {
-   "first_seen": "2026-12-18",
-   "misses": 0,
-   "state": "watching",
-   "stop": 32.28,
-   "target": 40.54,
-   "trigger": 35.03
   },
   "SOLV": {
    "entry": 88.14,
