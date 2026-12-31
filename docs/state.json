@@ -1,10 +1,10 @@
 {
- "last_day": "2026-12-30",
+ "last_day": "2026-12-31",
  "rules_version": 3,
  "setups": {
   "BAX": {
    "first_seen": "2026-12-29",
-   "misses": 0,
+   "misses": 1,
    "state": "watching",
    "stop": 24.92,
    "target": 30.58,
@@ -15,7 +15,7 @@
    "entry_date": "2026-12-29",
    "first_seen": "2026-12-28",
    "misses": 0,
-   "note": "",
+   "note": "faded",
    "state": "triggered",
    "stop": 85.5,
    "target": 106.24,

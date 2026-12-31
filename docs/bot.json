@@ -31,16 +31,16 @@
  "errors": [],
  "last_run": "2026-12-31",
  "env": "live",
- "cash_gbp": 6.27,
+ "cash_gbp": 6.33,
  "last_log": [],
  "account": {
-  "total": 96.92,
-  "cash": 6.27,
-  "reserved": 42.54,
-  "invested": 48.12,
+  "total": 96.85,
+  "cash": 6.33,
+  "reserved": 42.47,
+  "invested": 48.05,
   "cost": 48.32,
   "realized": -2.75,
-  "unrealized": -0.2,
+  "unrealized": -0.27,
   "currency": "GBP"
  },
  "recap_month": "2026-12"
