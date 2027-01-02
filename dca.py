@@ -10,6 +10,10 @@ Once a month (first weekday on or after DCA_DAY) it:
   4. sends a Telegram summary (your record of it: the repo is public, so no amounts
      or holdings are committed; only the month it last ran)
 
+Optional "dips" in dca.json: extra one-off buys when the price falls to a level, e.g.
+{"price": 139.80, "gbp": 350}. Each level fires once (docs/dca_state.json dips_done), only
+from cash above DCA_RESERVE_GBP, checked on every weekday run.
+
 Targets live in dca.json (now 100% VWRP, Vanguard FTSE All-World, GBP line;
 60/40 with AGBP also works). GBP lines, so no FX fee.
 
@@ -54,6 +58,27 @@ def plan_orders(values: dict[str, float], targets: dict[str, float], cash: float
     if any(abs(after[s] / total - targets[s]) > drift for s in targets):
         trade = {s: targets[s] * total - values.get(s, 0.0) for s in targets}
     return {s: round(v, 2) for s, v in trade.items() if abs(v) >= MIN_ORDER_GBP}
+
+
+def dip_key(d: dict) -> str:
+    return f"{d.get('symbol', '').upper()}@{float(d['price']):.2f}"
+
+
+def dips_hit(dips: list[dict], done: dict, prices: dict[str, float], free_cash: float) -> tuple[list[dict], list[str]]:
+    """Extra buys whose price level has been reached: each level once, only from cash above
+    the reserve. Returns (buys to place, notes about levels hit but unaffordable)."""
+    buys, notes = [], []
+    for d in sorted(dips, key=lambda d: -float(d["price"])):  # shallowest level first
+        s = d["symbol"].upper()
+        if dip_key(d) in done or s not in prices or prices[s] > float(d["price"]):
+            continue
+        gbp = float(d["gbp"])
+        if gbp > free_cash + 0.01:
+            notes.append(f"{s} hit £{float(d['price']):.2f} but only £{max(free_cash, 0):.2f} is free above the reserve")
+            continue
+        buys.append(d)
+        free_cash -= gbp
+    return buys, notes
 
 
 def due(state: dict, now: datetime, day: int) -> bool:
@@ -123,7 +148,17 @@ def main() -> int:
     state = json.loads(STATE.read_text()) if STATE.exists() else {}
     force = os.environ.get("DCA_FORCE") == "true"
     retry = state.get("retry") if mode == "trade" else None
-    if not (due(state, now, day) or force or (retry and now.weekday() < 5)):
+    dips = [dict(d, symbol=d.get("symbol", next(iter(targets))).upper()) for d in cfg.get("dips", [])]
+    dips = [d for d in dips if d["symbol"] in targets]  # only funds the bot already holds
+    pending = [d for d in dips if dip_key(d) not in state.get("dips_done", {})]
+    dip_near = False
+    if pending and now.weekday() < 5:
+        try:  # quick check before logging in: within 1% of a level (T212's price decides)
+            dip_near = any(live_price_gbp(d["symbol"].upper()) <= float(d["price"]) * 1.01 for d in pending)
+        except Exception as e:  # noqa: BLE001
+            print(f"DCA: dip price check failed ({e})")
+    is_due = due(state, now, day) or force
+    if not (is_due or (retry and now.weekday() < 5) or dip_near):
         print(f"DCA: not due (done {state.get('done_month')}, day {day}).")
         return 0
 
@@ -143,8 +178,10 @@ def main() -> int:
             else:
                 prices[s] = live_price_gbp(s)
             values[s] = float(p["quantity"]) * prices[s] if p else 0.0
-        if retry and not (due(state, now, day) or force):
+        if retry and not is_due:
             orders = {k: float(v) for k, v in retry.items() if k in targets}  # finish last run's refused orders
+        elif not is_due:
+            orders = {}  # only here for a dip level
         elif cash - reserve + 0.01 < amount:
             notify.send(title, [f"⏳ Waiting for your deposit: £{cash:.2f} cash, £{reserve:.2f} kept as reserve, "
                                 f"need £{amount:.2f} on top. I'll retry next weekday."])
@@ -152,6 +189,8 @@ def main() -> int:
             return 0
         else:
             orders = plan_orders(values, targets, amount, drift)
+        free = cash - reserve - sum(v for v in orders.values() if v > 0)
+        dip_buys, dip_notes = dips_hit(pending, {}, prices, free)
     except Exception as e:  # noqa: BLE001
         notify.send(f"{title} FAILED", [str(e)[:300]])
         raise
@@ -169,8 +208,30 @@ def main() -> int:
                      "qty": qty, "price_gbp": round(prices[s], 4), "value_gbp": gbp, "note": note})
         lines.append(f"{'🟢 Buy' if qty > 0 else '🔴 Sell'} {s} £{abs(gbp):.2f} ({abs(qty)} sh){' ⚠️ ' + note if note else ''}")
 
+    regular = list(rows)
+    done_dips = state.setdefault("dips_done", {})
+    for d in dip_buys:  # extra buys at a price level, placed on their own so a refusal can't mix with the monthly
+        s, gbp = d["symbol"].upper(), float(d["gbp"])
+        if mode == "trade":
+            qty, note = place(api, inst[s]["ticker"], gbp, prices[s])
+        else:
+            qty, note = floor_to(gbp / prices[s], 4), ""
+        rows.append({"date": today, "mode": mode, "action": "buy", "symbol": s, "qty": qty,
+                     "price_gbp": round(prices[s], 4), "value_gbp": gbp, "note": note})
+        lines.append(f"📉 Dip buy {s} £{gbp:.2f} ({qty} sh) at £{prices[s]:.2f}, level £{float(d['price']):.2f}"
+                     f"{' ⚠️ ' + note if note else ''}")
+        if mode == "trade" and not note:
+            done_dips[dip_key(d)] = today  # each level fires once; a refused one is tried again next weekday
+    lines += [f"📉 {n}" for n in dip_notes]
+    if not rows and not dip_notes:
+        print("DCA: near a dip level, but not at it. Nothing to do.")
+        return 0
+
     total = sum(values.values()) + cash
-    sent = {r["symbol"]: r["value_gbp"] for r in rows if not r["note"]}  # refused orders don't count
+    sent: dict[str, float] = {}
+    for r in rows:
+        if not r["note"]:  # refused orders don't count
+            sent[r["symbol"]] = sent.get(r["symbol"], 0) + r["value_gbp"]
     after = {s: values[s] + sent.get(s, 0) for s in targets}
     invested = sum(after.values()) or 1
     lines += ["", f"Account ≈ £{total:.2f} · invested £{invested:.2f} · cash left £{total - invested:.2f}"] + [
@@ -179,10 +240,12 @@ def main() -> int:
         lines.append("Plan only: no orders sent. Set DCA_MODE=trade to go live.")
     notify.send(title, lines)
     print("\n".join(lines))
-    refused = {r["symbol"]: r["value_gbp"] for r in rows if r["note"]}
-    if not refused or len(refused) < len(rows):  # something went through (or plan mode): month done
+    refused = {r["symbol"]: r["value_gbp"] for r in regular if r["note"]}
+    if is_due and (not refused or len(refused) < len(regular)):  # something went through (or plan mode): month done
         state["done_month"] = now.strftime("%Y-%m")
         state["retry"] = refused if mode == "trade" else {}  # only the refused part is retried next weekday
+    elif retry and not is_due and len(refused) < len(regular):
+        state["retry"] = refused
     state["last_run"] = today
     STATE.write_text(json.dumps(state, indent=1))
     return 0

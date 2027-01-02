@@ -1,6 +1,18 @@
 {
-  "targets": {"VWRP": 1.0},
+  "targets": {
+    "VWRP": 1.0
+  },
   "monthly_gbp": 350,
   "day": 1,
-  "drift": 0.05
+  "drift": 0.05,
+  "dips": [
+    {
+      "price": 139.8,
+      "gbp": 350
+    },
+    {
+      "price": 132.5,
+      "gbp": 350
+    }
+  ]
 }
