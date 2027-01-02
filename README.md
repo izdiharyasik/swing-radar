@@ -96,6 +96,10 @@ Best in a **separate Trading 212 Stocks ISA** with its own API key, so it never 
 3. Repo variables: `DCA_ENV` = `live`, `DCA_GBP` = your monthly amount, `DCA_DAY` = day of month (default 1). Optional `DCA_RESERVE_GBP`: cash the bot must never invest (e.g. an emergency fund kept in the same ISA). Leave `DCA_MODE` unset at first: it only sends you the plan.
 4. Actions → DCA bot → Run workflow (tick "force") to see the plan on Telegram. Happy? Set `DCA_MODE` = `trade`.
 
+### Dip buys (optional)
+
+`"dips"` in `dca.json` adds one-off extra buys when the price falls to a level, e.g. `{"price": 139.80, "gbp": 350}`. Every weekday run checks the price. Each level fires once (recorded in `docs/dca_state.json` under `dips_done`; delete a line there to re-arm it), and only from cash above `DCA_RESERVE_GBP`. If a level is hit without enough spare cash, you get a Telegram note instead of a buy.
+
 ### IBKR paper DCA (dress rehearsal for the move)
 
 `dca_ibkr.py` runs in the same workflow, right after the real DCA, and copies its plan (`dca.json`, `DCA_GBP`, `DCA_DAY`) into the IBKR **paper** account. London ETFs trade in whole shares at IBKR, so it buys as many whole shares as the money covers and carries the rest to next month. It uses the same IBKR secrets as the swing bot and does nothing until they exist; the first weekday run after that makes the first paper buy. It refuses a real-money login unless `IBKR_ENV` = `live`. Optional variable `DCA_IBKR_GBP` sets a different paper amount. State (paper numbers only) is in `docs/dca_ibkr_state.json`.

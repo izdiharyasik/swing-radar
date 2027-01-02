@@ -52,3 +52,64 @@ def test_place_gives_up_on_other_errors():
             raise RuntimeError("HTTP 400: insufficient funds")
     qty, note = dca.place(Bad(), "X", 50.0, 10.0)
     assert note.startswith("refused") and "insufficient" in note
+
+
+def test_dips_fire_once_per_level_and_respect_cash():
+    dips = [{"symbol": "VWRP", "price": 139.80, "gbp": 350}, {"symbol": "VWRP", "price": 132.50, "gbp": 350}]
+    buys, notes = dca.dips_hit(dips, {}, {"VWRP": 139.0}, 800)
+    assert [d["price"] for d in buys] == [139.80] and notes == []
+    buys, _ = dca.dips_hit(dips, {}, {"VWRP": 130.0}, 800)   # gap through both levels: both fire
+    assert len(buys) == 2
+    buys, notes = dca.dips_hit(dips, {"VWRP@139.80": "2027-01-04"}, {"VWRP": 130.0}, 100)
+    assert buys == [] and "only £100.00" in notes[0]            # second level hit, not enough spare cash
+    assert dca.dips_hit(dips, {}, {"VWRP": 142.0}, 800) == ([], [])
+
+
+class FakeT212:
+    orders = []
+
+    def __init__(self, *a):
+        pass
+
+    def instruments(self):
+        return [{"shortName": "VWRP", "currencyCode": "GBP", "ticker": "VWRPl_EQ"}]
+
+    def summary(self):
+        return {"cash": {"availableToTrade": 2314.81}}
+
+    def positions(self):
+        return [{"instrument": {"ticker": "VWRPl_EQ"}, "quantity": 4.9, "currentPrice": 139.5}]
+
+    def market(self, ticker, qty):
+        FakeT212.orders.append((ticker, qty))
+
+
+def _run_main(monkeypatch, tmp_path, state, now, price):
+    import json as _j
+    monkeypatch.setattr(dca, "T212", FakeT212)
+    monkeypatch.setattr(dca, "STATE", tmp_path / "s.json")
+    monkeypatch.setattr(dca, "live_price_gbp", lambda s: price)
+    monkeypatch.setattr(dca.notify, "send", lambda *a: None)
+
+    class _DT(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+    monkeypatch.setattr(dca, "datetime", _DT)
+    for k, v in {"T212_DCA_API_KEY": "k", "T212_DCA_API_SECRET": "s", "DCA_MODE": "trade", "DCA_ENV": "live",
+                 "DCA_GBP": "350", "DCA_RESERVE_GBP": "1500"}.items():
+        monkeypatch.setenv(k, v)
+    (tmp_path / "s.json").write_text(_j.dumps(state))
+    FakeT212.orders = []
+    dca.main()
+    return _j.loads((tmp_path / "s.json").read_text())
+
+
+def test_dip_day_buys_extra_once_without_touching_the_monthly(monkeypatch, tmp_path):
+    from datetime import timezone
+    now = datetime(2027, 1, 4, 9, 5, tzinfo=timezone.utc)  # Monday, January already done
+    st = _run_main(monkeypatch, tmp_path, {"done_month": "2027-01", "retry": {}}, now, 139.5)
+    assert len(FakeT212.orders) == 1 and abs(FakeT212.orders[0][1] * 139.5 - 350) < 1
+    assert st["dips_done"] == {"VWRP@139.80": "2027-01-04"} and st["done_month"] == "2027-01"
+    st2 = _run_main(monkeypatch, tmp_path, st, now, 139.5)   # same level again: nothing
+    assert FakeT212.orders == [] and st2["dips_done"] == st["dips_done"]
